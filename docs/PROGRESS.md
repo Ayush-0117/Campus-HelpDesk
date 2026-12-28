@@ -11,7 +11,7 @@ Official receipt date and deadline remain unconfirmed. Day 4 stays reserved for 
 |M3 Matching and priority|Verified locally|T07 formulas and labeled fixtures, live Support review, membership, assignment and scoring.|
 |M4 Bulk work and publications|Verified locally|Private image validation, worker interruption at 185/300, native history verification and audience-scoped publication. |
 |M5 Integrated demo|Verified core and main supplemental flows|API/Chrome regression, Admin, queue, priority, evidence retry and publication preview. Remaining edge checks appear below. |
-|M6 Reproduction and delivery|Native clean clone passed|T10 passed with checksum-verified cached dependencies. Reviewer access, recording and submission remain pending. |
+|M6 Reproduction and delivery|Native T10 passed and source available in private GitHub repository|Authenticated GitHub clone and local reviewer rehearsal passed. Reviewer access, recording and submission remain pending.|
 
 ## 27 December 2026 · M0 · R01, R05, R06 and T01 infrastructure only
 
@@ -254,7 +254,7 @@ All rows use the native disposable Frappe site unless otherwise stated. Commands
 |ENV-01|PARTIAL|compose.yaml, scripts/m0/run.sh. Local ports, Fedora host and both Compose profiles checked with docker-compose config -q.|Docker socket denied runtime verification.|
 |ENV-02|VERIFIED|scripts/m0/prepare.sh and README. Tested Frappe 16.68.0, Helpdesk 16.4.0, MariaDB 11.8.9 and Redis 7.4.2. Source pins checked by native setup.|Container image digests remain part of ENV-01.|
 |ENV-03|VERIFIED|scripts/m0/site_setup.py, check_restore.sh. Both cross-DB attempts denied, worker processed a Redis job, persisted records survived restarts and private bytes restored.|Compose volume behavior covered by ENV-01.|
-|ENV-04|VERIFIED|scripts/smoke.py, core/health.py, m2/check_live.py. Real write/read, guest denial, authenticated readiness and earlier native outage run.|Repeat outage on fresh clone.|
+|ENV-04|VERIFIED|scripts/smoke.py, core/health.py, m2/check_live.py. Real write/read, guest denial, authenticated readiness and bounded outage on the native clean clone.|None.|
 |AUTH-01|VERIFIED|accounts/views.py, App.jsx, api.js, m1/check_live.py and Chrome. CSRF, login, logout and /me.|Standalone browser session-expiry case remains UI-01.|
 |AUTH-02|VERIFIED|accounts/permissions.py and check_access.py. Four real roles, immutable UUID, union and inactive session denial.|None.|
 |AUTH-03|VERIFIED|tickets/views.py, evidence.py, check_workflow.py and check_publications.py. Foreign detail/history/files/follow-ups denied, owner scoped filtering, Support authorized.|None.|
@@ -297,7 +297,7 @@ All rows use the native disposable Frappe site unless otherwise stated. Commands
 |OPS-01|PARTIAL|backup.sh, check_restore.sh and check_scale.py. Safe offline restore, Django readiness, worker recovery and measured scale runtime.|Docker resource measurements unavailable.|
 |DOC-01|VERIFIED|README, .env.example, AGENTS and PROGRESS. Native versions, command logs and repeatable seed documented.|Compose runtime provisional.|
 |DOC-02|VERIFIED|AI_USAGE and RESEARCH_LOG. Preserved research and actual coding evidence, including approved priority floor decision.|Candidate to present in review.|
-|DOC-03|PARTIAL|README and synopsis §26. Demo route prepared, native suites passed and local source commit authorized.|Native clean clone passed below. Reviewer access, recording and submission remain under Ayush's control.|
+|DOC-03|PARTIAL|README and synopsis §26. Native T10 and Chrome rehearsal passed. The authorized private `main` push and authenticated GitHub clone succeeded.|Reviewer-account access, recording and submission remain under Ayush's control.|
 
 ### M6 native clean-clone rehearsal
 
@@ -308,3 +308,13 @@ The source snapshot uses Frappe file persistence and checks duplicate upload IDs
 Regular demo restarted on 8080, Django 8081 and Frappe 8082. The fictional reviewer seeder succeeded on its existing runtime. Login returned HTTP 200 on the second startup. `bash scripts/supplement/backup.sh` passed for the current runtime, and an idle native process sample showed 732.4 MiB summed RSS, including shared pages. This sample is neither Docker RSS nor a minimum memory requirement. The §10 matrices account for 47 IDs. The remaining partial rows are ENV-01, OPS-01 and DOC-03. Docker runtime and Docker resource measurements require access to the local daemon. Reviewer sharing, recording and submission remain candidate-controlled. No publication or push occurred.
 
 The current demo backup also passed the isolated restore drill, with 5 identities, 58 owned histories and 13 private file links. The Demo fixture accounts retained their original identities and passwords.
+
+### M6 reviewer rehearsal and GitHub delivery preparation
+
+29 December 2026 IST. The runtime and browser were checked on the existing native demo data. `curl` returned React HTTP 200 and native Frappe ping `pong`. The first readiness probe used `/api/health/ready/` and returned 404. Using the implemented `/api/health/` returned 403 as a guest and `{"state":"ready"}` with a fictional requester session. `node /tmp/campus-reviewer-rehearsal-efd0b72.mjs` passed in Chrome after correcting the temporary Category selector. The rehearsal opened the resolved seed and counted three persisted events, opened its follow-up form, checked the Other subtype choices and read the published notice. A second student received history 404. Campus Staff saw their ticket list and were redirected to Admin login on `/admin/`. Support opened the live queue, exam review and draft notice. Admin opened the native user list. The rehearsal used existing tickets and publications.
+
+`.venv/bin/python -m unittest discover -s scripts -v` and `.venv/bin/python scripts/m3/check_scoring.py` passed six tests each. `npm run build --prefix frontend` built 94 transformed modules. `docker-compose --profile bootstrap --profile application config -q` passed. `docker version` again reached only the client and reported daemon socket permission denied. No Docker runtime or resource evidence was added.
+
+GitHub metadata confirmed the configured repository was private and empty. Ayush explicitly authorized the push to `Ayush-0117/Campus-HelpDesk`. Both source commits were checked for tracked private paths, key signatures and current private environment and Agent values. The push to `main` succeeded. `git clone --single-branch --branch main` over authenticated HTTPS produced a clean checkout of `efd0b72` without `.env`, `.venv` or `frontend/node_modules`. GitHub confirmed the repository stayed private with `main` as its default branch. That clone verified source access with the repository administrator's identity. The earlier native T10 run is the isolated setup and workflow evidence.
+
+README.md now puts repeatable seeding in the startup path and points reviewers to the exact negative-transition and rollback test. AI_USAGE.md presents Ayush's protected-floor decision with test references. The remaining delivery gate is reviewer-account access before Ayush records and submits. After granting the intended reviewers access, verify a clone from an authorized reviewer account with `git clone --single-branch --branch main https://github.com/Ayush-0117/Campus-HelpDesk.git`.

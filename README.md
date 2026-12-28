@@ -10,6 +10,7 @@ Use the native prerequisites below and Node 22.23.4 with npm 10.9.9. Prepare the
 bash scripts/m0/prepare.sh
 .venv/bin/python -m pip install -r backend/requirements.txt
 npm ci --prefix frontend
+bash scripts/m1/run.sh -- .venv/bin/python scripts/supplement/seed_demo.py
 bash scripts/m1/run.sh
 ```
 
@@ -154,24 +155,26 @@ docker-compose stop
 
 Require a **created** result then **reused** with the same ID. Check the ticket in Desk before stopping services. Verify Open, Academic Systems, student01@example.com, description and contact. The script checks identity, looks up one fixed fictional subject, omits status to exercise the default, reads by ID and repeats the GET without a token or cookies. Only guest 401, 403 or 404 passes. Run serially. Subject lookup is only a disposable seed convenience. Concurrent submission protection belongs to the application. After an uncertain write inspect the site before retrying. Stop preserves volumes. Use `docker-compose up -d web worker scheduler` to resume.
 
-## Reviewer setup — complete as commands are verified
+## Reviewer setup
 
-- [ ] Record OS, resource observations, Docker/Compose versions, image digests, Framework and Helpdesk commit IDs, Django, Python, Node, Redis and MariaDB versions.
-- [ ] Document clone, environment placeholders, private API credential creation, database separation, service startup, health checks, migrations, In Progress configuration and category fixtures. Never commit real credentials.
-- [ ] Add exact repeatable seed, demo account access, UI URL, run, test, backup, restore and safe shutdown commands. Identify which commands run inside containers.
-- [ ] Explain where validation and the atomic status/history write live. Link the implemented method and rollback test. Record known limitations and the clean-clone result.
+Clone the private repository with your authorized GitHub account, then follow [Run Campus Helpdesk locally](#run-campus-helpdesk-locally).
+
+```sh
+git clone https://github.com/Ayush-0117/Campus-HelpDesk.git
+cd Campus-HelpDesk
+```
+
+The native clean-clone rehearsal used checksum-verified cached archives and fresh databases, site credentials and package environments. The seeded workflow, Chrome check, rollback and bounded Frappe outage passed. See the [commands and observed results](docs/PROGRESS.md#m6-native-clean-clone-rehearsal). Docker Compose configuration passed validation. The daemon denied access for the Docker runtime and resource checks.
 
 ## Manual reviewer checklist
 
 1. Start the services, verify installed Helpdesk and sign in using the documented fictional account.
-2. Create a ticket with title, description, category and valid email. Confirm Open, mapped type and ID in Frappe.
+2. Create a ticket with title, description, category and subtype. The signed-in account supplies the requester email. Confirm Open and record the ticket ID. The live M1 check independently reads the type, owner and state from Frappe.
 3. Find it using both category and status. Check newest-first order and details.
-4. As support, attempt Open to Resolved and verify rejection. If the UI hides the action, use the documented authenticated API test. Show no extra history.
+4. As Support, open the ticket and check that **Start work** is available. The [authenticated M2 test](scripts/m2/check_live.py) in the disposable run above attempts Open → Resolved and expects HTTP 409 with no new history.
 5. Move to In Progress. Try a whitespace-only resolution note and verify rejection. Resolve with a real note.
 6. Refresh or sign in again. Verify timestamps, history, final note and agreement with Frappe. Inspect Network to confirm Django handled every browser ticket request.
-7. Verify the same process from a fresh clone. Record revision, date, results and remaining issues.
-
-Before submission remove all planning placeholders and include the exact negative-test commands or reproducible test steps.
+7. Use the [disposable verification command](#verify-reporting-and-the-status-workflow) to demonstrate the backend rejection, forced rollback, concurrency and replay. Run it separately from the main demo because both stacks use the same ports.
 
 ## Supplemental reviewer walkthrough
 
@@ -181,14 +184,7 @@ Before submission remove all planning placeholders and include the exact negativ
 4. In **Publications**, review the audience and preview a notice or resolved incident report. Publish explicitly, then check **Notices** or **Reports** as a recipient. The report uses reviewed text and verified facts. Service restoration time stays unknown unless independently verified.
 5. Sign in as the fictional administrator. Show the native user list, department and group filters and read-only requester ID.
 
-For a 20-minute rehearsal, spend 5 minutes on setup, 3 on workflow, 3 on the transaction and rollback, 4 on the two AI examples and 5 on ranking, priority, recovery and publication. See the [recording outline](docs/Campus_Helpdesk.md#26-delivery-and-demonstration) and [AI usage](AI_USAGE.md).
-
-With the regular runtime stopped, the following loads four fictional tickets in three states plus a draft and published notice. It uses stable keys so reruns reuse records.
-
-~~~sh
-bash scripts/m1/run.sh -- .venv/bin/python scripts/supplement/seed_demo.py
-bash scripts/m1/run.sh
-~~~
+The setup's repeatable seed supplies four private tickets in three states, a draft and a published notice. Use the two exam reports for duplicate review and the resolved **Fictional campus account cannot sign in** ticket for the saved timeline. See the [recording outline](docs/Campus_Helpdesk.md#twenty-minute-recording-plan) and [AI usage](AI_USAGE.md).
 
 Run supplemental acceptance on the same disposable runtime used for M3. The scale fixture creates 300 fictional, non-login reporter accounts.
 

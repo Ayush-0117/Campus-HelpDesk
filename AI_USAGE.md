@@ -1,8 +1,16 @@
 # AI usage
 
-This is a living record of actual AI-assisted work. The research entry records the planning session on 27 December 2026. The programming entry records the live M0 check. Candidate review remains pending.
+This record presents two examples for the review and retains earlier implementation evidence below.
 
-## 1. Programming task — M0 private integration check
+## 1. Programming task — priority overrides and age floors
+
+**Representative prompt.** Ayush asked Codex to “Implement and verify all missing or partially implemented features and backend logic in dependency order” under the supplemental specification. Codex found that a time-limited Support override could put an aged ticket or incident below its age floor and asked Ayush which policy to apply.
+
+**Candidate decision.** Ayush replied, “Protect the 48-hour Medium and 96-hour High floors as well as blocked live exams.” Codex implemented that policy in the shared scorer used by standalone tickets and incidents. An active Low override can lower a score only as far as the applicable floor.
+
+**Verification.** Six scoring tests passed, including active Low overrides at exactly 48 and 96 hours and the blocked live-exam rule. A live Frappe check independently read the audit event after an override expired and Support refreshed the saved priority. [Shared scorer](backend/incidents/priority.py) · [Scoring tests](scripts/m3/check_scoring.py) · [Live workflow](scripts/supplement/check_workflow.py)
+
+## Earlier programming evidence — M0 private integration check
 
 **27 December 2026, Codex.** Prompt excerpt: “Implement and verify the milestone step by step. Maintain documentation and update docs/PROGRESS.md. Do not proceed to M1 until M0 has been verified.”
 
@@ -46,7 +54,7 @@ This referred to twelve outstanding architectural decisions, AD-01 through AD-12
 
 28 December 2026, supplemental reconciliation. Ayush asked Codex to compare every requirement with actual implementation and preserve existing data. The check found functioning incident scoring alongside missing standalone scoring and follow-ups. Codex inspected the live app list and record counts, exercised the pre-change tests, and backed up the two databases before schema work. The earlier research example and human decisions above remain the evidence of candidate judgment.
 
-Ayush confirmed that a support override must preserve both age floors and a blocked live exam. Codex changed the shared scorer and added regression checks for active Low overrides at 48 and 96 hours. The original and new scoring checks passed in scripts/m3/check_scoring.py. A separate live check found a Frappe progress query failure after the worker had accepted a batch. Correcting the count query and replaying the workflow demonstrated why Redis job acceptance alone cannot establish ticket completion.
+A live check found a Frappe progress query failure after the worker had accepted a batch. Correcting the count query and replaying the workflow demonstrated why Redis job acceptance alone cannot establish ticket completion.
 
 The second recovery experiment stopped a worker process after 185 committed tickets and used the durable batch to recover the remaining 115. An independent read verified one creation, one start and one resolution for each private ticket. See scripts/supplement/check_scale.py. Ayush authorized a source-only local commit before the clean-clone rehearsal.
 
