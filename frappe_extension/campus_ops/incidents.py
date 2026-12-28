@@ -1,4 +1,5 @@
 """Campus incident decisions, membership and audit records in the Frappe database."""
+from datetime import datetime
 import hashlib
 from html import escape
 import json
@@ -193,7 +194,7 @@ def update_incident(data, actor, action):
             details["assignment"] = {"from": incident.assignee_uuid, "to": updates["assignee_uuid"]}
         if "override" not in changes and incident.override_data:
             old_override = json.loads(incident.override_data)
-            if old_override and old_override["expires_at"] <= data["now"]:
+            if old_override and datetime.fromisoformat(old_override["expires_at"]) <= datetime.fromisoformat(data["now"]):
                 details["expired_override"] = old_override
                 updates["override_data"] = None
         if "override" in changes:
@@ -274,6 +275,10 @@ def incident_command(actor_uuid, operation_id, digest, action, data):
                                 update_modified=previous != data["triage"])
             result = {"id": ticket.name, "priority": data["priority"]}
             details = {"ticket": ticket.name, "before": previous, "after": data["triage"], "reason": data["reason"]}
+            old_override = previous.get("override")
+            if old_override and not data["triage"].get("override"):
+                if datetime.fromisoformat(old_override["expires_at"]) <= datetime.fromisoformat(data["priority"]["as_of"]):
+                    details["expired_override"] = old_override
     elif action == "classify":
         result, details = classify_ticket(data, actor)
     else:

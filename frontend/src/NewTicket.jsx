@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
+import { useAccount } from "./auth.js";
 import { api, message } from "./api.js";
 
 const imageTypes = ["image/jpeg", "image/png", "image/webp"];
@@ -16,7 +17,8 @@ function ImagePreview({ file }) {
   return url && <img src={url} alt="" className="h-14 w-14 shrink-0 rounded-lg border border-neutral-200 object-cover" />;
 }
 
-export function NewTicket({ user }) {
+export function NewTicket() {
+  const user = useAccount();
   const [params] = useSearchParams();
   const parent = params.get("follow_up_of");
   const navigate = useNavigate();

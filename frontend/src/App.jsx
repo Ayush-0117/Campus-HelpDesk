@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
 
+import { AccountContext } from "./auth.js";
 import { api, csrfToken, message } from "./api.js";
 import { Editor, PublicationDetail, PublicationList } from "./Publications.jsx";
 import { Dashboard } from "./Dashboard.jsx";
@@ -16,16 +17,19 @@ export function App() {
   useEffect(() => {
     const controller = new AbortController();
     function readProfile() {
-      api.get("me/", { signal: controller.signal }).then(({ data }) => setUser(data)).catch((failure) => {
-      if (controller.signal.aborted) return;
-      if ([401, 403].includes(failure.response?.status)) {
-        const next = window.location.pathname + window.location.search;
-        window.location.replace(`/accounts/login/?next=${encodeURIComponent(next)}`);
-      } else {
+      api.get("me/", { signal: controller.signal }).then(({ data }) => {
+        setUser(data);
+        setError("");
+      }).catch((failure) => {
+        if (controller.signal.aborted) return;
         setUser(null);
-        setError(message(failure));
-      }
-    });
+        if ([401, 403].includes(failure.response?.status)) {
+          const next = window.location.pathname + window.location.search;
+          window.location.replace(`/accounts/login/?next=${encodeURIComponent(next)}`);
+        } else {
+          setError(message(failure));
+        }
+      });
     }
     readProfile();
     window.addEventListener("focus", readProfile);
@@ -45,7 +49,7 @@ export function App() {
     </main>;
   }
 
-  return <div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]">
+  return <AccountContext.Provider value={user}><div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]">
     <a className="skip-link" href="#content">Skip to content</a>
     <aside className="flex flex-col gap-5 border-b border-neutral-200 bg-neutral-50 p-5 md:min-h-screen md:border-r md:border-b-0">
       <Link to="/tickets" className="self-start text-lg font-semibold tracking-tight">Campus Helpdesk</Link>
@@ -78,9 +82,9 @@ export function App() {
         <Route path="/reports" element={<PublicationList kind="Report"/>}/>
         <Route path="/notices/:id" element={<PublicationDetail kind="Notice"/>}/>
         <Route path="/reports/:id" element={<PublicationDetail kind="Report"/>}/>
-        <Route path="/tickets" element={<TicketList user={user} />} />
-        <Route path="/tickets/new" element={<NewTicket user={user} />} />
-        <Route path="/tickets/:id" element={<TicketDetail user={user} />} />
+        <Route path="/tickets" element={<TicketList />} />
+        <Route path="/tickets/new" element={<NewTicket />} />
+        <Route path="/tickets/:id" element={<TicketDetail />} />
         {user.capabilities.read_all_tickets && <>
           <Route path="/support" element={<Dashboard />} />
           <Route path="/support/tickets" element={<Dashboard tickets />} />
@@ -95,5 +99,5 @@ export function App() {
         <Route path="*" element={<><h1>Page not found</h1><Link to="/tickets">Back to tickets</Link></>} />
       </Routes>
     </main>
-  </div>;
+  </div></AccountContext.Provider>;
 }

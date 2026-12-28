@@ -44,6 +44,9 @@ def evaluate(row, now, changes=None):
     override = inputs.get("override")
     if override:
         override = {**override, "expires_at": parse_datetime(override["expires_at"])}
+        if override["expires_at"] <= now:
+            inputs["override"] = None
+
     priority = score_priority(severity=inputs.get("severity", "minor"), urgency=inputs.get("urgency", "routine"),
                               service=service, reporters=[row[OWNER]], detected_at=parse_datetime(timestamp(row["creation"])),
                               now=now, state=row["status"], override=override)

@@ -1,8 +1,12 @@
 """Fictional follow-up, standalone priority and batch integration checks."""
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
+import subprocess
 import time
 from uuid import uuid4
 
-from live_http import login, send
+from live_http import ROOT, login, send
 
 student, second, support = (login(name) for name in ("student01", "student02", "support01"))
 owner = send(support, "GET", "me/")["uuid"]
@@ -32,6 +36,34 @@ assert a in [row["id"] for row in send(student, "GET", "tickets/?q=" + marker)["
 assert not send(second, "GET", "tickets/?q=" + marker)["items"]
 send(student, "POST", "tickets/", 400, data=payload | {"follow_up_of": a})
 print("Priority persisted for a single blocked exam, requester denied, stale and replay checks passed.", flush=True)
+
+# Expiration is effective on reads, then materialized and audited on explicit refresh.
+path = f"tickets/{b}/priority/"
+unreviewed = send(support, "GET", path)
+expires = datetime.now(timezone.utc) + timedelta(seconds=3)
+command = {"expected_revision": 1, "expected_modified": unreviewed["modified_at"]}
+expiry_body = {**command, "reason": "Temporary fictional uplift",
+               "override": {"band": "Urgent", "reason": "Fictional short-lived escalation",
+                            "expires_at": expires.isoformat()}}
+assert send(support, "PATCH", path, data=expiry_body)["priority"]["effective_band"] == "Urgent"
+time.sleep(max(0, (expires-datetime.now(timezone.utc)).total_seconds()) + .1)
+expired = send(support, "GET", path)
+assert expired["effective"]["override"] is None
+assert expired["saved"]["override"]["band"] == "Urgent"
+send(support, "PATCH", path, data={**command, "expected_modified": expired["modified_at"]})
+assert send(support, "GET", path)["saved"]["override"] is None
+credential = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve()
+subprocess.run([str(ROOT/".venv/m0/bench/env/bin/python"), "-c", """
+import frappe, json, sys
+frappe.init(site="campus.localhost")
+frappe.connect()
+entries = frappe.get_all("Campus Incident Audit", filters={"action":"ticket_priority"},
+                        fields=["details"], order_by="creation desc", limit_page_length=50)
+assert any(detail.get("ticket") == sys.argv[1] and detail.get("expired_override", {}).get("band") == "Urgent"
+           for detail in (json.loads(row.details) for row in entries))
+frappe.destroy()
+""", b], cwd=credential.parents[2], check=True, timeout=20)
+print("Standalone expiry cleared on refresh and audited in Frappe.", flush=True)
 
 incident = send(support, "POST", "incidents/", 201, data={
     "title": marker, "description": "Related fictional exam issues.", "service": "live_exam",

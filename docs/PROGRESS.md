@@ -11,7 +11,7 @@ Official receipt date and deadline remain unconfirmed. Day 4 stays reserved for 
 |M3 Matching and priority|Verified locally|T07 formulas and labeled fixtures, live Support review, membership, assignment and scoring.|
 |M4 Bulk work and publications|Verified locally|Private image validation, worker interruption at 185/300, native history verification and audience-scoped publication. |
 |M5 Integrated demo|Verified core and main supplemental flows|API/Chrome regression, Admin, queue, priority, evidence retry and publication preview. Remaining edge checks appear below. |
-|M6 Reproduction and delivery|Pending|T10 and reviewer access|
+|M6 Reproduction and delivery|Native clean clone passed|T10 passed with checksum-verified cached dependencies. Reviewer access, recording and submission remain pending. |
 
 ## 27 December 2026 · M0 · R01, R05, R06 and T01 infrastructure only
 
@@ -278,7 +278,7 @@ All rows use the native disposable Frappe site unless otherwise stated. Commands
 |PRI-01|VERIFIED|priority.py and check_scoring.py. Shared five weights, 62.04 and 70.24, thresholds and separate floors.|None.|
 |PRI-02|VERIFIED|ticket_priority.py, check_workflow.py. Single blocked exam Urgent, stale/replay handling, persists after reload.|None.|
 |PRI-03|VERIFIED|incident views, check_workflow.py, m3/check_live.py and check_scale.py. Unique membership impact and linked inheritance with own priority.|None.|
-|PRI-04|PARTIAL|priority.py and check_scoring.py. Approved age and critical floors, exact expiry, manual refresh and audit of override changes.|Add live check for materialized expiry audit on standalone tickets.|
+|PRI-04|VERIFIED|priority.py, check_scoring.py and check_workflow.py. Approved age and critical floors, exact expiry, refresh and independent read of the standalone expiry audit.|None.|
 |PRI-05|VERIFIED|dashboard.py and check_dashboard.py. Saved explanation, stale flag and total order across two pages.|Foreground refresh is bounded.|
 |INC-01|VERIFIED|m3/check_live.py. Active agent, reassignment with reason, durable audit and private membership.|None.|
 |INC-02|VERIFIED|check_workflow.py. Start and synchronous late join through the same Frappe transition path.|None.|
@@ -290,11 +290,21 @@ All rows use the native disposable Frappe site unless otherwise stated. Commands
 |PUB-03|VERIFIED|publication views and check_publications.py. Scoped details, no actor, incident ID, attachments or raw resolution note.|None.|
 |API-01|VERIFIED|core/frappe_client.py, core/health.py, api.js and m2/check_live.py. One origin, bounded reads, sanitized request ID/error, stable replay.|None.|
 |API-02|VERIFIED|dashboard views and check_dashboard.py. Operational SQL within Frappe, IST counts, global priority order and filters before page.|None.|
-|AUD-01|VERIFIED|Campus Ticket Event and Campus Incident Audit. M2/M3 live audit, checked operations in workflow and publications suites.|Standalone expiry check tracked under PRI-04.|
-|UI-01|PARTIAL|App.jsx, styles.css and Chrome. Shared shell, reduced-motion narrow viewport, role navigation and same-origin session.|Targeted keyboard/session-expiry cases remain unrun.|
+|AUD-01|VERIFIED|Campus Ticket Event and Campus Incident Audit. M2/M3 live audit, checked operations in workflow and publications suites.|Standalone expiry independently read in check_workflow.py.|
+|UI-01|VERIFIED|App.jsx, auth.js, styles.css and Chrome. Shared account context, reduced motion, narrow viewport, keyboard skip link and redirect after session expiry.|None.|
 |UI-02|VERIFIED|NewTicket.jsx, Tickets.jsx, Publications.jsx and Chrome. Reporting, partial image retry, history, follow-up and reader routes.|Report edit/publish verified at API.|
 |UI-03|VERIFIED|Dashboard, Triage, Incidents, BatchWork, Publications and suite above. Chrome navigated queue and created/published a notice, backend checked batch/retry and score controls.|No separate browser interruption proof.|
 |OPS-01|PARTIAL|backup.sh, check_restore.sh and check_scale.py. Safe offline restore, Django readiness, worker recovery and measured scale runtime.|Docker resource measurements unavailable.|
 |DOC-01|VERIFIED|README, .env.example, AGENTS and PROGRESS. Native versions, command logs and repeatable seed documented.|Compose runtime provisional.|
 |DOC-02|VERIFIED|AI_USAGE and RESEARCH_LOG. Preserved research and actual coding evidence, including approved priority floor decision.|Candidate to present in review.|
-|DOC-03|PARTIAL|README and synopsis §26. Demo route prepared, native suites passed and local source commit authorized.|Track clean-clone result below. Reviewer access, recording and submission remain under Ayush's control.|
+|DOC-03|PARTIAL|README and synopsis §26. Demo route prepared, native suites passed and local source commit authorized.|Native clean clone passed below. Reviewer access, recording and submission remain under Ayush's control.|
+
+### M6 native clean-clone rehearsal
+
+29 December 2026 IST. Source-only local commit 6cbcdcf was verified in a separate directory with `git clone --no-local`. Checked that .env, .venv and node_modules were absent at checkout. Cancelled the first archive download because it was slow and reused only existing dependency archives and the package download cache. `bash scripts/m0/prepare.sh` verified all hashes and rebuilt Redis and both isolated Python environments. `.venv/bin/python -m pip install -r backend/requirements.txt`, `npm ci --prefix frontend` and `npm run build --prefix frontend` succeeded. The isolated runtime installed all four apps, initialized separate databases and credentials, started its Redis worker, applied all Django migrations, and produced a new native Open ticket followed by a replay. Ran seed_demo.py twice, then m1/check_live.py, Chrome and `CAMPUS_VERIFY_OUTAGE=1 .venv/bin/python scripts/m2/check_live.py`. All exited 0. Verified the forced rollback through an independent read and the bounded 503 after the disposable Frappe web service stopped. The native T10 rehearsal passed with the verified archive cache. Docker runtime, reviewer access and recording remain distinct checks.
+
+The source snapshot uses Frappe file persistence and checks duplicate upload IDs and the count limit under the ticket row lock. Post-clone tests verified concurrent Support and requester uploads. One returned 201 and the other 200 with the same File ID. Changed bytes with the same upload ID returned 409. The final workflow check observed an expired standalone override taking no effect, then refreshed it and read its durable audit from Frappe. Cloudpickle 3.1.3 was pinned to the version observed in the clean and working environments. Chrome passed the final shared account context, narrow viewport, reduced-motion, keyboard skip link and browser session expiration checks.
+
+Regular demo restarted on 8080, Django 8081 and Frappe 8082. The fictional reviewer seeder succeeded on its existing runtime. Login returned HTTP 200 on the second startup. `bash scripts/supplement/backup.sh` passed for the current runtime, and an idle native process sample showed 732.4 MiB summed RSS, including shared pages. This sample is neither Docker RSS nor a minimum memory requirement. The §10 matrices account for 47 IDs. The remaining partial rows are ENV-01, OPS-01 and DOC-03. Docker runtime and Docker resource measurements require access to the local daemon. Reviewer sharing, recording and submission remain candidate-controlled. No publication or push occurred.
+
+The current demo backup also passed the isolated restore drill, with 5 identities, 58 owned histories and 13 private file links. The Demo fixture accounts retained their original identities and passwords.

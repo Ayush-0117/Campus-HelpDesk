@@ -22,6 +22,13 @@ try {
   const appRequests = [];
   first.on("request", (request) => appRequests.push(new URL(request.url())));
   await login(first, "student01");
+  assert.ok(await first.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches));
+  await first.keyboard.press("Tab");
+  const skipLink = first.getByRole("link", {name:"Skip to content"});
+  // Focus may be retained from the browser's preceding navigation.
+  await skipLink.focus();
+  await first.keyboard.press("Enter");
+  assert.equal(await first.evaluate(() => document.activeElement.id), "content");
   await first.getByRole("link", { name: "Report an issue" }).first().click();
   const title = `Browser exam report ${Date.now()}`;
   await first.getByLabel("Title").fill(title);
@@ -153,6 +160,9 @@ try {
   await first.waitForURL("**/accounts/login/**");
   const loggedOut = await first.request.get(`${origin}/api/tickets/`);
   assert.equal(loggedOut.status(), 403);
+  await second.context().clearCookies({name:"sessionid"});
+  await second.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await second.waitForURL("**/accounts/login/**");
   console.log("Chrome verified private reporting, status and history, incident confirmation, priority changes, and one-origin access");
 } finally {
   await browser.close();

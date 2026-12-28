@@ -183,6 +183,7 @@ upload_id = uuid4()
 attach_image(student, upload_id, b"text pretending to be an image", 400)
 first_image = attach_image(student, upload_id, image_bytes(0), 201)
 assert attach_image(student, upload_id, image_bytes(0), 200) == first_image
+attach_image(student, upload_id, image_bytes(1), 409)
 image_path = files_path + first_image["id"] + "/"
 assert send(student, "GET", image_path, 200).headers["Content-Type"] == "image/png"
 assert send(support, "GET", image_path, 200).headers["Content-Type"] == "image/png"
@@ -190,11 +191,23 @@ send(second, "GET", image_path, 404)
 send(second, "GET", files_path, 404)
 attach_image(second, uuid4(), image_bytes(0), 404)
 send(second, "GET", f"{TICKETS}{peer_ticket['id']}/files/{first_image['id']}/", 404)
-for color in range(1, 5):
+race_id, ready = uuid4(), Barrier(2)
+def simultaneous_image(session):
+    ready.wait(timeout=5)
+    response = session.post(ORIGIN + files_path, timeout=24,
+                            data={"upload_id": str(race_id)},
+                            files={"file": ("screenshot.png", image_bytes(1), "image/png")},
+                            headers={"Origin": ORIGIN, "X-CSRFToken": session.cookies["csrftoken"]})
+    return response.status_code, response.json()
+with ThreadPoolExecutor(max_workers=2) as pool:
+    responses = list(pool.map(simultaneous_image, (student, support)))
+assert sorted(status for status, _ in responses) == [200, 201], responses
+assert responses[0][1] == responses[1][1]
+for color in range(2, 5):
     attach_image(student, uuid4(), image_bytes(color), 201)
 attach_image(student, uuid4(), image_bytes(5), 400)
 assert len(send(student, "GET", files_path, 200)) == 5
-print("Private images verified with replay, malformed-file rejection, five-file limit, and owner/support access")
+print("Private images verified with replay, collision, concurrent upload, malformed-file rejection, five-file limit, and owner/support access")
 
 # Independent server-side read from Frappe with the restricted Agent. Never used by React.
 values = dict(line.split("=", 1) for line in Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).read_text().splitlines())

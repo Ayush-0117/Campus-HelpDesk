@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 
+import { useAccount } from "./auth.js";
 import { api, message } from "./api.js";
 import { Triage } from "./Triage.jsx";
 import { StatusAction, TicketHistory } from "./TicketWorkflow.jsx";
@@ -36,7 +37,7 @@ function localDate(value) {
   return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-export function TicketList({ user }) {
+export function TicketList() {
   const [search, setSearch] = useSearchParams();
   const ownQuery = new URLSearchParams(search);
   ownQuery.set("scope", "mine");
@@ -100,7 +101,8 @@ export function TicketList({ user }) {
   </>;
 }
 
-export function TicketDetail({ user }) {
+export function TicketDetail() {
+  const user = useAccount();
   const { id } = useParams();
   const { state } = useLocation();
   const request = useApi(`tickets/${encodeURIComponent(id)}/`);

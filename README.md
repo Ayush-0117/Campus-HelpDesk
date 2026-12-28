@@ -113,9 +113,6 @@ Use a disposable local Docker project. Check that Docker reports a **server**, t
 docker version
 docker-compose version
 ss -ltn
-git ls-remote https://github.com/frappe/helpdesk.git refs/heads/version-16
-.venv/bin/python -m pip install 'Django>=5.2.8,<5.3'
-.venv/bin/python -m django --version
 docker-compose run --rm -T setup < scripts/bootstrap.sh
 docker-compose up -d web worker scheduler
 docker-compose ps
@@ -127,9 +124,9 @@ docker image inspect --format '{{json .RepoDigests}}' frappe/bench:latest mariad
 curl -fsS -H 'Host: campus.localhost' http://127.0.0.1:8082/api/method/ping
 ```
 
-Stop on any failure. Expect pong and all three apps. Record the actual image digests and commits here and pin them after successful verification. The [Helpdesk compatibility table](https://github.com/frappe/helpdesk#readme) and [Framework installation matrix](https://docs.frappe.io/framework/user/en/installation) guide the provisional targets. The moving Bench image must pass the Python 3.14 and Node 24 checks. Telephony currently follows its upstream default. Check compatibility before accepting it. No Django migrations until M1 defines the user model.
+Expect pong and four apps including Campus Ops. Bootstrap checks the native-verified Framework, Helpdesk and Telephony revisions. The Bench base image is provisional and must pass the Python 3.14 and Node 24 checks. Record image digests when the Compose runtime is verified.
 
-MariaDB 11.8 initializes campus_auth for the matching Django user. Bench provisions separate credentials for its own site. Verify each user's grants privately before accepting M0. DB and Redis stay inside Compose. Web, worker and scheduler share the Bench home volume including code, environment, site files and private storage. Only web publishes a loopback port. The site uses campus.localhost for local routing. The bootstrap sets mail mute and leaves other built-in statuses intact.
+MariaDB 11.8 initializes campus_auth for the matching Django user. Bench provisions separate credentials for its own site. Verify each user's grants privately before accepting M0. DB and Redis stay inside Compose. Web, worker and scheduler share the Bench home volume including code, environment, site files and private storage. The Bench web process publishes a loopback port. The application profile also exposes Django and Vite on loopback. The site uses campus.localhost for local routing. The bootstrap sets mail mute and leaves other built-in statuses intact.
 
 ### Inspect before applying fixtures
 
