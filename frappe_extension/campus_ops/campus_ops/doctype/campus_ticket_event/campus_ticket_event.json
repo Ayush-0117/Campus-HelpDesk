@@ -1,0 +1,21 @@
+{
+  "doctype": "DocType",
+  "name": "Campus Ticket Event",
+  "module": "Campus Ops",
+  "autoname": "hash",
+  "engine": "InnoDB",
+  "field_order": ["ticket", "sequence", "from_status", "to_status", "occurred_at", "actor_uuid", "operation_id", "resolution_note"],
+  "fields": [
+    {"fieldname": "ticket", "label": "Ticket", "fieldtype": "Link", "options": "HD Ticket", "reqd": 1},
+    {"fieldname": "sequence", "label": "Sequence", "fieldtype": "Int", "reqd": 1},
+    {"fieldname": "from_status", "label": "From status", "fieldtype": "Data"},
+    {"fieldname": "to_status", "label": "To status", "fieldtype": "Data", "reqd": 1},
+    {"fieldname": "occurred_at", "label": "Occurred at", "fieldtype": "Datetime", "reqd": 1},
+    {"fieldname": "actor_uuid", "label": "Actor UUID", "fieldtype": "Data", "length": 36, "reqd": 1},
+    {"fieldname": "operation_id", "label": "Operation ID", "fieldtype": "Data", "length": 36, "reqd": 1},
+    {"fieldname": "resolution_note", "label": "Resolution note", "fieldtype": "Small Text"}
+  ],
+  "sort_field": "sequence",
+  "sort_order": "ASC",
+  "permissions": [{"role": "System Manager", "read": 1}]
+}

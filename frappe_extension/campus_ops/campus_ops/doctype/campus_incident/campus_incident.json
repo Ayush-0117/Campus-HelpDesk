@@ -1,0 +1,147 @@
+{
+  "doctype": "DocType",
+  "name": "Campus Incident",
+  "module": "Campus Ops",
+  "autoname": "hash",
+  "engine": "InnoDB",
+  "field_order": [
+    "title",
+    "description",
+    "category",
+    "subcategory",
+    "location",
+    "state",
+    "revision",
+    "service",
+    "severity",
+    "urgency",
+    "detected_at",
+    "assignee_uuid",
+    "assigned_by",
+    "assigned_at",
+    "priority_snapshot",
+    "override_data",
+    "active_batch",
+    "restored_at",
+    "completed_at"
+  ],
+  "fields": [
+    {
+      "fieldname": "title",
+      "label": "Title",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "description",
+      "label": "Description",
+      "fieldtype": "Small Text",
+      "reqd": 1
+    },
+    {
+      "fieldname": "category",
+      "label": "Category",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "subcategory",
+      "label": "Subcategory",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "location",
+      "label": "Location",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "state",
+      "label": "State",
+      "fieldtype": "Select",
+      "options": "Open\nIn Progress\nResolving\nResolved",
+      "reqd": 1
+    },
+    {
+      "fieldname": "revision",
+      "label": "Revision",
+      "fieldtype": "Int",
+      "reqd": 1
+    },
+    {
+      "fieldname": "service",
+      "label": "Service",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "severity",
+      "label": "Severity",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "urgency",
+      "label": "Urgency",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "detected_at",
+      "label": "Detected at",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "assignee_uuid",
+      "label": "Assignee uuid",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "assigned_by",
+      "label": "Assigned by",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "assigned_at",
+      "label": "Assigned at",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "priority_snapshot",
+      "label": "Priority snapshot",
+      "fieldtype": "Code",
+      "options": "JSON",
+      "reqd": 1
+    },
+    {
+      "fieldname": "override_data",
+      "label": "Override data",
+      "fieldtype": "Code",
+      "options": "JSON"
+    },
+    {
+      "fieldname": "active_batch",
+      "label": "Active batch",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "restored_at",
+      "label": "Verified restoration",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "completed_at",
+      "label": "Completed at",
+      "fieldtype": "Data"
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ]
+}

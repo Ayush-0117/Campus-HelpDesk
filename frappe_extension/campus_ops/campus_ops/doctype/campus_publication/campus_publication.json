@@ -1,0 +1,108 @@
+{
+  "doctype": "DocType",
+  "name": "Campus Publication",
+  "module": "Campus Ops",
+  "autoname": "hash",
+  "engine": "InnoDB",
+  "field_order": [
+    "kind",
+    "headline",
+    "body",
+    "audience",
+    "department",
+    "incident",
+    "notice_type",
+    "state",
+    "pinned",
+    "expires_at",
+    "author_uuid",
+    "publisher_uuid",
+    "published_at",
+    "revision",
+    "report_fields"
+  ],
+  "fields": [
+    {
+      "fieldname": "kind",
+      "label": "Kind",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "headline",
+      "label": "Headline",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "body",
+      "label": "Body",
+      "fieldtype": "Long Text"
+    },
+    {
+      "fieldname": "audience",
+      "label": "Audience",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "department",
+      "label": "Department",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "incident",
+      "label": "Incident",
+      "fieldtype": "Link",
+      "options": "Campus Incident"
+    },
+    {
+      "fieldname": "notice_type",
+      "label": "Notice Type",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "state",
+      "label": "State",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "pinned",
+      "label": "Pinned",
+      "fieldtype": "Check"
+    },
+    {
+      "fieldname": "expires_at",
+      "label": "Expires At",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "author_uuid",
+      "label": "Author Uuid",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "publisher_uuid",
+      "label": "Publisher Uuid",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "published_at",
+      "label": "Published At",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "revision",
+      "label": "Revision",
+      "fieldtype": "Int"
+    },
+    {
+      "fieldname": "report_fields",
+      "label": "Report Fields",
+      "fieldtype": "Long Text"
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ]
+}

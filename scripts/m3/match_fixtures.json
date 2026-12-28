@@ -1,0 +1,58 @@
+{
+  "development": [
+    {
+      "family": "wireless",
+      "query": ["Wi-Fi drops in Library A", "Guest wireless disconnects after joining the Wi-Fi network", "Campus Network", "Wi-Fi", "Library A"],
+      "candidates": [
+        ["wifi-guest", "Guest wifi disconnects in Library A", "WiFi drops after joining the guest wireless network", "Campus Network", "Wi-Fi", "Library A"],
+        ["library-print", "Printer offline in Library A", "Print jobs are not reaching the library printer", "Labs & Devices", "Printing", "Library A"],
+        ["wired-lab", "Wired network offline in Lab D", "No Ethernet link at the workstation", "Campus Network", "Wired network", "Lab D"]
+      ],
+      "related": ["wifi-guest"]
+    },
+    {
+      "family": "payments",
+      "query": ["Fee payment receipt missing", "Bank debited the exam fee but no payment receipt appeared", "Fees & Payments", "Missing receipt", ""],
+      "candidates": [
+        ["receipt", "Receipt missing after fee payment", "The exam fee was debited and the payment receipt is missing", "Fees & Payments", "Missing receipt", ""],
+        ["payment-signin", "Cannot sign in to pay exam fee", "The bank was not debited because sign-in fails", "Fees & Payments", "Payment failure", ""]
+      ],
+      "related": ["receipt"]
+    }
+  ],
+  "held_out": [
+    {
+      "family": "exam-portal",
+      "query": ["Exam portal HTTP 503 in Lab 2", "Exam portal sign-in returns 503 just before the live exam", "Academic Systems", "Examination portal", "Science Block / Lab 2"],
+      "candidates": [
+        ["exam-503", "Live exam portal returns HTTP 503", "During sign-in the exam portal shows 503 in Lab 2", "Academic Systems", "Examination portal", "Science Block / Lab 2"],
+        ["cross-category", "Exam portal HTTP 503 before the live exam", "I cannot reach exam portal sign-in. The page returns 503", "Campus Network", "Other", "Science Block"],
+        ["exam-401", "Exam portal does not return HTTP 503", "Sign-in returns 401 for my expired account only", "Academic Systems", "Examination portal", "Science Block / Lab 2"],
+        ["parking-app", "Parking portal load error", "The transport portal fails to show vehicle permits", "Campus Services", "Transport portal", "Science Block"],
+        ["lab-display", "Lab 2 display flickers", "Classroom display fails after projector power is switched on", "Labs & Devices", "Classroom display", "Science Block / Lab 2"],
+        ["exam-upload", "Exam portal file upload fails", "Upload rejects a PDF larger than the quota after sign-in", "Academic Systems", "Examination portal", "Arts Block"]
+      ],
+      "related": ["exam-503", "cross-category"]
+    },
+    {
+      "family": "identity",
+      "query": ["MFA push does not arrive", "New identity sign-in never receives the MFA push approval", "Accounts & Access", "Multi-factor authentication", ""],
+      "candidates": [
+        ["mfa", "Sign-in MFA push approval never arrives", "MFA push notification is missing on new identity sign-in", "Accounts & Access", "Multi-factor authentication", ""],
+        ["totp", "MFA push works but TOTP is rejected", "Only the authenticator TOTP code is rejected", "Accounts & Access", "Multi-factor authentication", ""],
+        ["calendar", "Calendar push reminder missing", "Desktop calendar notifications do not arrive", "Email & Collaboration", "Calendar", ""]
+      ],
+      "related": ["mfa"]
+    },
+    {
+      "family": "lab-licensing",
+      "query": ["CAD software license unavailable in Lab B", "Lab machines show error LIC-04 when opening the CAD application", "Labs & Devices", "Software license", "Engineering / Lab B"],
+      "candidates": [
+        ["lic04", "CAD license error LIC-04 in Lab B", "Engineering lab CAD program cannot obtain a software license", "Labs & Devices", "Software license", "Engineering / Lab B"],
+        ["render", "CAD render button fails in Lab B", "Software license is valid. The CAD application has a graphics driver problem", "Labs & Devices", "Lab workstation", "Engineering / Lab B"],
+        ["quota", "CAD tool cannot save in Lab C", "The disk quota is full in Lab C", "Labs & Devices", "Lab workstation", "Engineering / Lab C"]
+      ],
+      "related": ["lic04"]
+    }
+  ]
+}

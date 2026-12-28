@@ -1,0 +1,20 @@
+from rest_framework.permissions import BasePermission
+
+
+CAMPUS_GROUPS = ("Student", "Staff", "Support", "Admin")
+
+
+def group_names(user):
+    return set(user.groups.values_list("name", flat=True))
+
+
+def can_read_all(user):
+    return user.is_superuser or bool(group_names(user) & {"Support", "Admin"})
+
+
+class CampusAccess(BasePermission):
+    def has_permission(self, request, view):
+        user = request.user
+        return user.is_authenticated and user.is_active and (
+            user.is_superuser or bool(group_names(user).intersection(CAMPUS_GROUPS))
+        )

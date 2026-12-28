@@ -1,0 +1,19 @@
+.env
+.env.*
+!.env.example
+.venv/
+node_modules/
+frontend/dist/
+__pycache__/
+*.py[cod]
+*.log
+sites/
+backups/
+private/
+uploads/
+*.sql
+*.sql.gz
+Campus_Helpdesk_Codex_*.zip
+
+# Original upload is preserved locally; the canonical addendum lives in docs.
+/CODEX_PROJECT_UPDATE.md

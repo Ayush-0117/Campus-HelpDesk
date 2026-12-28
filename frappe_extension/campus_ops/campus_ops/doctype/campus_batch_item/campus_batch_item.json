@@ -1,0 +1,67 @@
+{
+  "doctype": "DocType",
+  "name": "Campus Batch Item",
+  "module": "Campus Ops",
+  "autoname": "hash",
+  "engine": "InnoDB",
+  "field_order": [
+    "batch",
+    "ticket",
+    "expected_revision",
+    "operation_id",
+    "outcome",
+    "attempts",
+    "failure_code",
+    "final_priority"
+  ],
+  "fields": [
+    {
+      "fieldname": "batch",
+      "label": "Batch",
+      "fieldtype": "Link",
+      "options": "Campus Batch"
+    },
+    {
+      "fieldname": "ticket",
+      "label": "Ticket",
+      "fieldtype": "Link",
+      "options": "HD Ticket"
+    },
+    {
+      "fieldname": "expected_revision",
+      "label": "Expected Revision",
+      "fieldtype": "Int"
+    },
+    {
+      "fieldname": "operation_id",
+      "label": "Operation Id",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "outcome",
+      "label": "Outcome",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "attempts",
+      "label": "Attempts",
+      "fieldtype": "Int"
+    },
+    {
+      "fieldname": "failure_code",
+      "label": "Failure Code",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "final_priority",
+      "fieldtype": "Long Text",
+      "label": "Verified score at resolution preview"
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ]
+}

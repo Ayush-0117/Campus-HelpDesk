@@ -1,0 +1,9 @@
+[build-system]
+requires = ["flit_core>=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "campus_ops"
+version = "0.1.0"
+description = "Campus Helpdesk ticket workflow and status history"
+requires-python = ">=3.14"

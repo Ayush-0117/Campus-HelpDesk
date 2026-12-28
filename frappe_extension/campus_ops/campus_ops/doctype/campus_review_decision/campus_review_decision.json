@@ -1,0 +1,81 @@
+{
+  "doctype": "DocType",
+  "name": "Campus Review Decision",
+  "module": "Campus Ops",
+  "autoname": "hash",
+  "engine": "InnoDB",
+  "field_order": [
+    "source_ticket",
+    "candidate_kind",
+    "candidate_id",
+    "decision",
+    "source_fingerprint",
+    "candidate_fingerprint",
+    "reviewer_uuid",
+    "reason",
+    "breakdown"
+  ],
+  "fields": [
+    {
+      "fieldname": "source_ticket",
+      "label": "Source ticket",
+      "fieldtype": "Link",
+      "options": "HD Ticket",
+      "reqd": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "candidate_kind",
+      "label": "Candidate kind",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "candidate_id",
+      "label": "Candidate id",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "decision",
+      "label": "Decision",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "source_fingerprint",
+      "label": "Source fingerprint",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "candidate_fingerprint",
+      "label": "Candidate fingerprint",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "reviewer_uuid",
+      "label": "Reviewer uuid",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "reason",
+      "label": "Reason",
+      "fieldtype": "Small Text"
+    },
+    {
+      "fieldname": "breakdown",
+      "label": "Breakdown",
+      "fieldtype": "Code",
+      "options": "JSON",
+      "reqd": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ]
+}

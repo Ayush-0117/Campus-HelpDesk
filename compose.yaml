@@ -1,0 +1,101 @@
+name: campus-m0
+x-bench: &bench
+  image: frappe/bench:latest
+  working_dir: /home/frappe
+  environment:
+    PYTHONPATH: /project/frappe_extension
+  volumes:
+    - bench-home:/home/frappe
+    - ./frappe_extension:/project/frappe_extension:ro
+    - ./scripts:/project/scripts:ro
+    - ./backend/tickets/catalog.py:/project/backend/tickets/catalog.py:ro
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: mariadb:11.8
+    command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_unicode_ci, --skip-character-set-client-handshake, --innodb-snapshot-isolation=OFF]
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?generate .env}
+      MARIADB_DATABASE: campus_auth
+      MARIADB_USER: campus_auth
+      MARIADB_PASSWORD: ${DB_PASSWORD:?generate .env}
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  setup:
+    <<: *bench
+    profiles: [bootstrap]
+    environment:
+      PYTHONPATH: /project/frappe_extension
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?generate .env}
+      FRAPPE_ADMIN_PASSWORD: ${FRAPPE_ADMIN_PASSWORD:?generate .env}
+    command: [bash, -se]
+  web:
+    <<: *bench
+    ports: ["127.0.0.1:8082:8000"]
+    command: [bash, -ec, "cd frappe-bench && exec bench serve --port 8000 --noreload"]
+  worker:
+    <<: *bench
+    command: [bash, -ec, "cd frappe-bench && exec bench worker --queue short,default,long"]
+  scheduler:
+    <<: *bench
+    command: [bash, -ec, "cd frappe-bench && exec bench schedule"]
+  django:
+    profiles: [application]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_started
+    ports: ["127.0.0.1:8081:8081"]
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: campus_auth
+      DB_USER: campus_auth
+      DB_PASSWORD: ${DB_PASSWORD:?generate .env}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?generate .env}
+      FRAPPE_BASE_URL: http://web:8000
+      FRAPPE_SITE_NAME: campus.localhost
+      FRAPPE_TIME_ZONE: ${FRAPPE_TIME_ZONE:-UTC}
+      FRAPPE_API_KEY: ${FRAPPE_API_KEY:-}
+      FRAPPE_API_SECRET: ${FRAPPE_API_SECRET:-}
+    volumes: [demo-accounts:/var/lib/campus]
+    command:
+      - sh
+      - -ec
+      - |
+        test -n "$$FRAPPE_API_KEY" && test -n "$$FRAPPE_API_SECRET" || { echo 'Supply the private integration credential'; exit 1; }
+        python backend/manage.py migrate --noinput
+        python backend/manage.py seed_demo_accounts /var/lib/campus/demo-accounts.json --simple-passwords
+        exec python backend/manage.py runserver 0.0.0.0:8081 --noreload --insecure
+  frontend:
+    profiles: [application]
+    build: ./frontend
+    environment:
+      DJANGO_PROXY_TARGET: http://django:8081
+    depends_on: [django]
+    ports: ["127.0.0.1:8080:8080"]
+volumes:
+  demo-accounts:
+  bench-home:
+  db-data:

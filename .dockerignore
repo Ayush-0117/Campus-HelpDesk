@@ -1,0 +1,8 @@
+**
+!backend/
+!backend/**
+!scripts/
+!scripts/m0/
+!scripts/m0/django.txt
+**/__pycache__/
+**/*.pyc

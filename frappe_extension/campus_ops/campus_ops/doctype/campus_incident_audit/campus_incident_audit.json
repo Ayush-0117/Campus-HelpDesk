@@ -1,0 +1,52 @@
+{
+  "doctype": "DocType",
+  "name": "Campus Incident Audit",
+  "module": "Campus Ops",
+  "autoname": "prompt",
+  "engine": "InnoDB",
+  "field_order": [
+    "action",
+    "actor_uuid",
+    "operation_digest",
+    "result",
+    "details"
+  ],
+  "fields": [
+    {
+      "fieldname": "action",
+      "label": "Action",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "actor_uuid",
+      "label": "Actor uuid",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "operation_digest",
+      "label": "Operation digest",
+      "fieldtype": "Data",
+      "reqd": 1
+    },
+    {
+      "fieldname": "result",
+      "label": "Result",
+      "fieldtype": "Code",
+      "options": "JSON"
+    },
+    {
+      "fieldname": "details",
+      "label": "Details",
+      "fieldtype": "Code",
+      "options": "JSON"
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ]
+}

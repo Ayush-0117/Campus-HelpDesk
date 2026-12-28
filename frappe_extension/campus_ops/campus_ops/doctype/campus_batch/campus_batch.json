@@ -1,0 +1,54 @@
+{
+  "doctype": "DocType",
+  "name": "Campus Batch",
+  "module": "Campus Ops",
+  "autoname": "hash",
+  "engine": "InnoDB",
+  "field_order": [
+    "incident",
+    "target_status",
+    "actor_uuid",
+    "resolution_note",
+    "state",
+    "finished_at"
+  ],
+  "fields": [
+    {
+      "fieldname": "incident",
+      "label": "Incident",
+      "fieldtype": "Link",
+      "options": "Campus Incident"
+    },
+    {
+      "fieldname": "target_status",
+      "label": "Target Status",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "actor_uuid",
+      "label": "Actor Uuid",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "resolution_note",
+      "label": "Resolution Note",
+      "fieldtype": "Long Text"
+    },
+    {
+      "fieldname": "state",
+      "label": "State",
+      "fieldtype": "Data"
+    },
+    {
+      "fieldname": "finished_at",
+      "label": "Finished At",
+      "fieldtype": "Datetime"
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1
+    }
+  ]
+}
