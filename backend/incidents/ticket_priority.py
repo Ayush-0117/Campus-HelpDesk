@@ -75,14 +75,17 @@ def ticket_priority(request, ticket_id):
                 own = saved
             linked = incident_for(client, row[INCIDENT]) if row.get(INCIDENT) else None
             effective = public_incident(linked, now)["priority"] if linked and linked["state"] != "Resolved" else own
+            inferred_service = triage.get("service") or service_for(row["ticket_type"], row.get(SUBCATEGORY))
             return Response({"own": own, "effective": effective, "saved": saved, "triage": triage,
-                             "service": triage.get("service") or service_for(row["ticket_type"], row.get(SUBCATEGORY)) or "ordinary",
+                             "service": inferred_service or "ordinary",
                              "triaged": bool(triage.get("reviewed")), "incident": row.get(INCIDENT),
                              "pending": saved is None, "modified_at": timestamp(row["modified"]),
                              "revision": row[REVISION], "service_conflict": bool(linked and
-                             (row["ticket_type"] != linked["category"] or (triage.get("service") and
-                              triage["service"] != linked["service"])))})
-        if row["status"] == "Resolved" or values["expected_modified"] != parse_datetime(timestamp(row["modified"])):
+                             (row["ticket_type"] != linked["category"] or (inferred_service and
+                              inferred_service != linked["service"])))})
+        if row["status"] == "Resolved":
+            raise WorkflowConflict("INVALID_TRANSITION")
+        if values["expected_modified"] != parse_datetime(timestamp(row["modified"])):
             raise WorkflowConflict("STALE_REVISION")
         changes = {key: values[key] for key in ("severity", "urgency", "service", "override") if key in values}
         if changes.get("override"):

@@ -106,6 +106,9 @@ class IncidentQuery(StrictSerializer):
     state = serializers.ChoiceField(choices=("Active", "Open", "In Progress", "Resolving", "Resolved"), required=False)
     owner = serializers.UUIDField(required=False)
     priority = serializers.ChoiceField(choices=BANDS, required=False)
+    category = serializers.ChoiceField(choices=CATEGORIES, required=False)
+    page = serializers.IntegerField(min_value=1, max_value=10_000, default=1)
+    page_size = serializers.IntegerField(min_value=1, max_value=100, default=50)
 
 
 class MatchQuery(StrictSerializer):

@@ -106,8 +106,12 @@ class FrappeClient:
     def incident(self, incident_id):
         return self._incidents("GET", "incident_details", {"incident_id": incident_id})
 
-    def incidents(self, start=0, limit=50, active=0):
-        return self._incidents("GET", "incident_index", {"start": start, "limit": limit, "active": active})["items"]
+    def incidents(self, start=0, limit=50, active=0, *, state="", owner="", priority="", category=""):
+        params = {"start": start, "limit": limit, "active": active}
+        for key, value in (("state", state), ("owner", owner), ("priority", priority), ("category", category)):
+            if value:
+                params[key] = value
+        return self._incidents("GET", "incident_index", params)["items"]
 
     def review_history(self, ticket_id):
         return self._incidents("GET", "review_history", {"ticket_id": ticket_id})["items"]

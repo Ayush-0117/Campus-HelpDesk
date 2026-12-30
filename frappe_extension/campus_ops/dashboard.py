@@ -5,15 +5,48 @@ from .tickets import require_integration_user
 
 
 def resolution_activity(days):
-    return [frappe.db.sql("""
-        SELECT %(day)s AS day,
-          (SELECT COUNT(*) FROM `tabHD Ticket` t
-            WHERE t.custom_campus_requester_uuid IS NOT NULL
-              AND t.creation >= %(start)s AND t.creation < %(end)s) AS reported,
-          (SELECT COUNT(DISTINCT e.ticket) FROM `tabCampus Ticket Event` e
-            WHERE e.to_status='Resolved' AND e.occurred_at >= %(start)s
-              AND e.occurred_at < %(end)s) AS resolved
-    """, day, as_dict=True)[0] for day in days]
+    if not days or len(days) > 31:
+        frappe.throw("Invalid activity day range.")
+    cases = []
+    params = {
+        "min_start": min(entry["start"] for entry in days),
+        "max_end": max(entry["end"] for entry in days),
+    }
+    for index, entry in enumerate(days):
+        params[f"s{index}"] = entry["start"]
+        params[f"e{index}"] = entry["end"]
+        params[f"d{index}"] = entry["day"]
+        cases.append(f"WHEN {{column}} >= %(s{index})s AND {{column}} < %(e{index})s THEN %(d{index})s")
+    reported_case = " ".join(clause.format(column="creation") for clause in cases)
+    resolved_case = " ".join(clause.format(column="occurred_at") for clause in cases)
+    reported = {
+        row.day: int(row.reported) for row in frappe.db.sql(f"""
+            SELECT day, COUNT(*) AS reported FROM (
+              SELECT CASE {reported_case} END AS day
+              FROM `tabHD Ticket`
+              WHERE custom_campus_requester_uuid IS NOT NULL
+                AND creation >= %(min_start)s AND creation < %(max_end)s
+            ) bucketed
+            WHERE day IS NOT NULL
+            GROUP BY day
+        """, params, as_dict=True)
+    }
+    resolved = {
+        row.day: int(row.resolved) for row in frappe.db.sql(f"""
+            SELECT day, COUNT(DISTINCT ticket) AS resolved FROM (
+              SELECT ticket, CASE {resolved_case} END AS day
+              FROM `tabCampus Ticket Event`
+              WHERE to_status = 'Resolved'
+                AND occurred_at >= %(min_start)s AND occurred_at < %(max_end)s
+            ) bucketed
+            WHERE day IS NOT NULL
+            GROUP BY day
+        """, params, as_dict=True)
+    }
+    return [
+        {"day": entry["day"], "reported": reported.get(entry["day"], 0), "resolved": resolved.get(entry["day"], 0)}
+        for entry in days
+    ]
 
 
 @frappe.whitelist(methods=["POST"])
@@ -64,7 +97,8 @@ def dashboard(options):
           t.raised_by AS requester, i.assignee_uuid AS assignee, t.custom_campus_incident AS incident, 1 AS tickets,
           CASE WHEN i.name IS NULL THEN t.custom_campus_priority ELSE i.priority_snapshot END AS snapshot,
           t.custom_campus_review_state AS review_state, NULL AS active_batch,
-          DATE_SUB(t.creation, INTERVAL %(offset_seconds)s SECOND) AS opened
+          DATE_SUB(t.creation, INTERVAL %(offset_seconds)s SECOND) AS opened,
+          t.creation AS raw_opened
         FROM `tabHD Ticket` t LEFT JOIN `tabCampus Incident` i ON t.custom_campus_incident=i.name
         WHERE t.custom_campus_requester_uuid IS NOT NULL AND t.status IN ('Open','In Progress','Resolved') {standalone}"""
     if not ticket_list:
@@ -72,7 +106,8 @@ def dashboard(options):
             UNION ALL
             SELECT i.name, 'incident', i.title, i.category, i.state, NULL, i.assignee_uuid, i.name,
               COALESCE(m.total,0), i.priority_snapshot, NULL, i.active_batch,
-              CAST(LEFT(REPLACE(i.detected_at,'T',' '),26) AS DATETIME(6))
+              CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(REPLACE(i.detected_at,'T',' '),'+',1),'Z',1) AS DATETIME(6)),
+              i.detected_at
             FROM `tabCampus Incident` i LEFT JOIN
               (SELECT custom_campus_incident AS id, COUNT(*) AS total FROM `tabHD Ticket`
                WHERE custom_campus_incident IS NOT NULL GROUP BY custom_campus_incident) m ON m.id=i.name
@@ -95,7 +130,7 @@ def dashboard(options):
         frappe.throw("Invalid work queue page.")
     rows = frappe.db.sql(f"""
         WITH work AS ({source}), scored AS (
-          SELECT id,kind,title,category,state,requester,assignee,incident,tickets,review_state,active_batch,opened,
+          SELECT id,kind,title,category,state,requester,assignee,incident,tickets,review_state,active_batch,opened,raw_opened,
             JSON_VALUE(snapshot,'$.effective_band') AS priority,
             CAST(JSON_VALUE(snapshot,'$.score') AS DOUBLE) AS raw_score,
             CAST(JSON_VALUE(snapshot,'$.reporter_count') AS UNSIGNED) AS reporters,

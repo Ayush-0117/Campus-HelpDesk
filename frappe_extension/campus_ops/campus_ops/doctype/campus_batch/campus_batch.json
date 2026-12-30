@@ -11,7 +11,8 @@
     "resolution_note",
     "state",
     "finished_at",
-    "reconcile_requested_at"
+    "reconcile_requested_at",
+    "final_priority"
   ],
   "fields": [
     {
@@ -49,6 +50,11 @@
       "fieldname": "reconcile_requested_at",
       "label": "Last Queue Request",
       "fieldtype": "Datetime"
+    },
+    {
+      "fieldname": "final_priority",
+      "label": "Final Incident Priority",
+      "fieldtype": "Long Text"
     }
   ],
   "permissions": [

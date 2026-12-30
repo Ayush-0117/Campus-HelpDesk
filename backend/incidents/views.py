@@ -130,7 +130,7 @@ def as_evidence(row, kind):
     )
     return Evidence(kind, row["id"], unescape(row["title"]), unescape(row["description"]),
                     row["category"], row.get("subcategory") or "", unescape(row.get("location") or ""),
-                    activity, row["service"] if row["service"] != "ordinary" else "")
+                    activity, row["service"])
 
 
 def pages(read):
@@ -231,7 +231,7 @@ def review_queue(request):
                                    start=(page - 1) * size, limit=size + 1)
     return Response({"items": [{"id": row["name"], "title": row["subject"], "category": row["ticket_type"],
                                 "status": row["status"]} for row in rows[:size]],
-                     "page": page, "has_more": len(rows) > size, "truncated": len(rows) > size})
+                     "page": page, "has_more": len(rows) > size, "truncated": False})
 
 
 @api_view(["GET", "POST"])
@@ -247,7 +247,6 @@ def matches(request, ticket_id):
                 return Response(prior)
             if source_row.get(INCIDENT):
                 raise WorkflowConflict("REVIEW_CHANGED")
-            corpus, _ = candidate_snapshot(client)
             name, kind = values["candidate_id"], values["candidate_kind"]
             reports = {ticket_id: source_row["modified"]}
             if kind == "ticket":
@@ -257,14 +256,14 @@ def matches(request, ticket_id):
                 reports[name] = candidate["modified"]
             else:
                 candidate = incident_for(client, name)
+            candidate_evidence = as_evidence(candidate, kind)
             if values.get("expected_evidence") is not None:
-                candidate_evidence = as_evidence(candidate, kind)
                 expected = {"source": query.fingerprint + "|" + query.activity.isoformat(),
                             "candidate": candidate_evidence.fingerprint + "|" + candidate_evidence.activity.isoformat()}
                 if values["expected_evidence"] != expected:
                     raise WorkflowConflict("REVIEW_CHANGED")
             data = {
-                "review": review_entry(query, as_evidence(candidate, kind), corpus, values["reason"]),
+                "review": review_entry(query, candidate_evidence, [candidate_evidence], values["reason"]),
                 "reports": reports, "candidate_modified": candidate["modified"],
             }
             return Response(run_command(client, identity, "reject", data))
@@ -305,17 +304,20 @@ def incidents(request):
     with FrappeClient() as client:
         if request.method == "GET":
             filters = validated(IncidentQuery, request.query_params)
-            rows, truncated = pages(client.incidents)
-            states = ("Open", "In Progress", "Resolving") if filters.get("state") == "Active" else (filters.get("state"),)
-            items = [public_incident(row, now) for row in rows
-                     if (None in states or row["state"] in states)
-                     and (not filters.get("owner") or row["assignee_uuid"] == str(filters["owner"]))]
-            if filters.get("priority"):
-                items = [item for item in items if item["priority"]["effective_band"] == filters["priority"]]
+            page, size = filters["page"], filters["page_size"]
+            rows = client.incidents(
+                start=(page - 1) * size, limit=size + 1,
+                state=filters.get("state", ""),
+                owner=str(filters["owner"]) if filters.get("owner") else "",
+                priority=filters.get("priority", ""),
+                category=filters.get("category", ""),
+            )
+            has_more = len(rows) > size
+            items = [public_incident(row, now) for row in rows[:size]]
             items.sort(key=lambda item: (
                 -BANDS.index(item["priority"]["effective_band"]), -item["priority"]["score"], item["detected_at"], item["id"],
             ))
-            return Response({"items": items, "truncated": truncated})
+            return Response({"items": items, "page": page, "has_more": has_more, "truncated": False})
 
         values = validated(NewIncident, request.data)
         identity, prior = operation(client, request, "create", values)
@@ -324,15 +326,17 @@ def incidents(request):
         check_agent(values["assignee_uuid"])
         records = [report_for(client, request.user, name) for name in values["ticket_ids"]]
         check_preview(records, values.get("expected_evidence"))
-        primary = as_evidence(records[0], "ticket")
-        corpus, _ = candidate_snapshot(client)
+        evidences = [as_evidence(row, "ticket") for row in records]
+        primary = evidences[0]
         details = {field: values[field] for field in ("title", "description", "service", "severity", "urgency")}
         details.update(assignee_uuid=str(values["assignee_uuid"]), category=primary.category,
                        subcategory=primary.subcategory, location=primary.location)
         scoring = priority_for({**details, "detected_at": now.isoformat(), "state": "Open"}, records, now)
+        # Initial member review breakdowns compare each selected ticket against the primary
+        # ticket (records[0]) and are linked to the newly created incident.name in Frappe.
         data = {
             "details": details, "reports": {row["name"]: row["modified"] for row in records},
-            "reviews": [review_entry(as_evidence(row, "ticket"), primary, corpus) for row in records], **scoring,
+            "reviews": [review_entry(evidence, primary, evidences) for evidence in evidences], **scoring,
         }
         return Response(run_command(client, identity, "create", data), status=201)
 
@@ -345,7 +349,8 @@ def incident_detail(request, incident_id):
         if request.method == "GET":
             return Response(public_incident(incident_for(client, incident_id), now))
         values = dict(validated(UpdateIncident, request.data))
-        action = "update" if len(values) > 1 else "refresh"
+        operational = {"service", "severity", "urgency", "assignee_uuid", "override"}
+        action = "update" if (set(values) & operational) else "refresh"
         identity, prior = operation(client, request, action, values, incident_id)
         if prior:
             return Response(prior)
@@ -382,13 +387,14 @@ def members(request, incident_id):
             prospective = row["members"] + records
         else:
             prospective = [member for member in row["members"] if member["name"] not in values["ticket_ids"]]
-        corpus, _ = candidate_snapshot(client)
         candidate = as_evidence(row, "incident")
+        evidences = [as_evidence(record, "ticket") for record in records]
+        corpus = [candidate, *evidences]
         data = {
             "incident_id": incident_id, "expected_revision": values["expected_revision"], "reason": values["reason"],
             "reports": {record["name"]: record["modified"] for record in records},
-            "reviews": [review_entry(as_evidence(record, "ticket"), candidate, corpus, values["reason"])
-                        for record in records],
+            "reviews": [review_entry(evidence, candidate, corpus, values["reason"])
+                        for evidence in evidences],
             **priority_for(row, prospective, now),
         }
         if action == "unlink":

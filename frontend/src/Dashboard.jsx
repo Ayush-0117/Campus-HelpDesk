@@ -55,6 +55,7 @@ export function Dashboard({ tickets = false }) {
             : <div className="metric" data-tone={tone} key={key}>{content}</div>;
         })}
       </div>
+      <p className="mt-2 text-xs text-neutral-600">Counts all tickets (including incident members). Queue groups members by incident.</p>
       <p className="mt-3 text-sm text-neutral-600"><Link className="underline" to="/support/review">Pending reviews: {counts.pending_reviews}</Link> · Awaiting match evaluation: {counts.scoring_pending} · Checked {new Date(counts.as_of).toLocaleTimeString()}</p>
       {counts.failed_batches > 0 && <p className="feedback mt-3" data-tone="urgent"><Link to="/support/incidents">Batches needing attention: {counts.failed_batches}</Link></p>}
       <h2 className="mt-6 text-xl font-semibold">Priority work queue</h2>

@@ -15,7 +15,10 @@ from .tickets import (
 
 BATCH = "Campus Batch"
 ITEM = "Campus Batch Item"
-BATCH_FIELDS = ["name", "incident", "state", "target_status", "actor_uuid", "resolution_note", "reconcile_requested_at"]
+BATCH_FIELDS = [
+    "name", "incident", "state", "target_status", "actor_uuid",
+    "resolution_note", "reconcile_requested_at", "final_priority",
+]
 OUTCOMES = ("Pending", "Succeeded", "Failed")
 MAX_ATTEMPTS = 3
 RECONCILE_INTERVAL = timedelta(seconds=30)
@@ -63,8 +66,14 @@ def begin(data, actor, action):
     if not start and (not data["note"].strip() or any(t.status == "Open" for t in members)):
         return {"error": "INVALID_TRANSITION"}, {}, None
     target = "In Progress" if start else "Resolved"
-    batch = frappe.get_doc(doctype=BATCH, incident=incident.name, target_status=target, actor_uuid=actor,
-                           resolution_note=data["note"], state="Active").insert(ignore_permissions=True)
+    batch = frappe.get_doc(
+        doctype=BATCH, incident=incident.name, target_status=target, actor_uuid=actor,
+        resolution_note=data["note"], state="Active",
+        final_priority=(
+            json.dumps(data["final_incident_priority"])
+            if not start and data.get("final_incident_priority") else None
+        ),
+    ).insert(ignore_permissions=True)
     for ticket in eligible:
         frappe.get_doc(doctype=ITEM, batch=batch.name, ticket=ticket.name,
                        expected_revision=ticket[REVISION], outcome="Pending",
@@ -196,6 +205,8 @@ def finalize(incident, batch):
     now = now_datetime()
     if batch.target_status == "Resolved":
         incident.state = "Resolved"
+        if batch.get("final_priority"):
+            incident.priority_snapshot = batch.final_priority
         # Completion is verified here. Service restoration time may still be unknown.
         incident.completed_at = str(now)
     incident.active_batch = None

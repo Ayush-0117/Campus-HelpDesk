@@ -63,10 +63,17 @@ def batch_command(request, incident_id, action):
         score_time = timezone.now()
         final_scores = {str(member["name"]): evaluate({**member, "status": "Resolved"}, score_time)[1]
                         for member in row["members"] if action == "resolve" and member["status"] == "In Progress"}
-        incident_row = {**row, "state": "Resolved"} if action == "resolve" else row
-        result = run_command(client, identity, action, {"incident_id": incident_id, "note": values["resolution_note"],
-                             "expected_revision": values["expected_revision"], "preview": members, "final_scores": final_scores,
-                             "incident_priority": priority_for(incident_row, row["members"], score_time)["priority"]})
+        active_priority = priority_for(row, row["members"], score_time)["priority"]
+        final_incident_priority = (
+            priority_for({**row, "state": "Resolved"}, row["members"], score_time)["priority"]
+            if action == "resolve" else None
+        )
+        result = run_command(client, identity, action, {
+            "incident_id": incident_id, "note": values["resolution_note"],
+            "expected_revision": values["expected_revision"], "preview": members,
+            "final_scores": final_scores, "incident_priority": active_priority,
+            "final_incident_priority": final_incident_priority,
+        })
         return Response(result, status=202)
 
 

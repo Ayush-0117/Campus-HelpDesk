@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta, time, timezone as dt_timezone
+from time import monotonic
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -10,6 +11,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from core.frappe_client import FrappeClient
+from core.http import UPSTREAM_DEADLINE
 from tickets.catalog import CATEGORIES
 from tickets.serializers import StrictSerializer, TextInput
 from tickets.views import scoped_ticket
@@ -32,11 +34,38 @@ class QueueQuery(StrictSerializer):
     sort = serializers.ChoiceField(choices=("priority", "newest"), required=False)
 
 
+def parse_aware_datetime(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    parsed = parse_datetime(value.strip())
+    if parsed is None or parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(dt_timezone.utc)
+
+
+def format_opened(row, site_tz):
+    raw = row.pop("raw_opened", None) or row.get("opened")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    parsed = parse_datetime(raw.strip().replace(" ", "T"))
+    if parsed is None:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=site_tz if row.get("kind") == "ticket" else dt_timezone.utc)
+    return parsed.astimezone(dt_timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
 def refresh_page(client, user, now, options):
     rows = client.dashboard({**options, "mode": "refresh", "limit": 5})["items"]
-    corpus, truncated = candidate_snapshot(client)
+    if not rows:
+        return {"refreshed": 0, "remaining": 0}
+    needs_snapshot = any(item["kind"] == "ticket" for item in rows)
+    corpus, truncated = candidate_snapshot(client) if needs_snapshot else ([], False)
     updated = 0
-    for item in rows:
+    for idx, item in enumerate(rows):
+        deadline = UPSTREAM_DEADLINE.get()
+        if deadline is not None and deadline - monotonic() < 4:
+            return {"refreshed": updated, "remaining": len(rows) - idx}
         if item["kind"] == "incident":
             record = incident_for(client, item["id"])
             action = "refresh"
@@ -64,7 +93,7 @@ def refresh_page(client, user, now, options):
         except WorkflowConflict:
             continue
         updated += 1
-    return {"refreshed": updated}
+    return {"refreshed": updated, "remaining": 0}
 
 
 def activity_days(midnight, site_tz):
@@ -107,6 +136,7 @@ def dashboard(request, mode):
         rows = client.dashboard({**options, **values, "start":start, "limit":size+1})["items"]
         for row in rows:
             row["id"] = str(row["id"])
-            row["opened"] = row["opened"].replace(" ", "T")+"Z"
-            row["stale"] = not row["evaluated_at"] or now-parse_datetime(row["evaluated_at"]) > timedelta(minutes=15)
+            row["opened"] = format_opened(row, site_tz)
+            evaluated = parse_aware_datetime(row.get("evaluated_at"))
+            row["stale"] = evaluated is None or now - evaluated > timedelta(minutes=15)
         return Response({"items":rows[:size], "has_more":len(rows)>size, "as_of":now.isoformat()})

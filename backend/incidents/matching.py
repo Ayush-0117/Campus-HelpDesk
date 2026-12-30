@@ -55,13 +55,37 @@ def category_similarity(left, right):
     return float(left == right) if left and right else None
 
 
+def _is_word_char(char):
+    return char == "_" or unicodedata.category(char)[0] in ("L", "M", "N")
+
+
+def tokenize_text(text):
+    tokens = []
+    buffer = []
+    length = len(text)
+    index = 0
+    while index < length:
+        char = text[index]
+        if _is_word_char(char):
+            buffer.append(char)
+        elif char in ("-", ".") and buffer and index + 1 < length and _is_word_char(text[index + 1]):
+            buffer.append(char)
+        elif buffer:
+            tokens.append("".join(buffer))
+            buffer.clear()
+        index += 1
+    if buffer:
+        tokens.append("".join(buffer))
+    return tokens
+
+
 def location_similarity(left, right):
     left, right = normalize(left), normalize(right)
     if not left or not right:
         return None
     if left == right:
         return 1.0
-    areas = [set(re.split(r"\s+(?:-|–|—)\s+|\s*[,;/>\n]\s*", location)) - {""}
+    areas = [set(re.split(r"\s*[-–—,;/>\n]\s*", location)) - {""}
              for location in (left, right)]
     return 0.5 if areas[0] & areas[1] else 0.0
 
@@ -92,7 +116,12 @@ def rank_matches(query, candidates):
     if not candidates:
         return []
 
-    vectorizer = TfidfVectorizer(ngram_range=(1, 2), token_pattern=r"(?u)\b\w+(?:[-.]\w+)*\b")
+    # Keep match-v1 TF weighting (no sublinear_tf shift and no generic stop-words) so
+    # negations, error codes, building names and fixture scores remain unchanged.
+    vectorizer = TfidfVectorizer(
+        ngram_range=(1, 2), tokenizer=tokenize_text, token_pattern=None,
+        lowercase=False, max_features=10000,
+    )
     analyzer = vectorizer.build_analyzer()
     has_text = [bool(analyzer(candidate.text)) for candidate in candidates]
     query_has_text = bool(analyzer(query.text))

@@ -35,6 +35,17 @@ def configure():
     if not frappe.db.has_index("tabCampus Batch Item", "campus_batch_ticket"):
         frappe.db.add_unique("Campus Batch Item", ["batch", "ticket"], constraint_name="campus_batch_ticket")
 
+    for doctype, fields, name in [
+        (TICKET, [OWNER, "status", "creation"], "campus_hd_ticket_owner_status_creation"),
+        (EVENT, ["to_status", "occurred_at"], "campus_event_status_occurred"),
+        ("Campus Incident", ["state", "detected_at"], "campus_incident_state_detected"),
+        ("Campus Incident", ["assignee_uuid"], "campus_incident_assignee"),
+        ("Campus Batch Item", ["outcome"], "campus_batch_item_outcome"),
+        ("Campus Publication", ["kind", "state", "pinned", "published_at"], "campus_pub_kind_state_pin_pub"),
+    ]:
+        if not frappe.db.has_index(f"tab{doctype}", name):
+            frappe.db.add_index(doctype, fields, index_name=name)
+
     filters = [[OWNER, "is", "set"], [REVISION, "=", 0], ["status", "=", "Open"]]
     for name in frappe.get_all(TICKET, filters=filters, pluck="name"):
         ticket = frappe.get_doc(TICKET, name, for_update=True)

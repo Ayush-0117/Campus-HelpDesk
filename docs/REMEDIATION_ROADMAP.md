@@ -914,9 +914,9 @@ Run on `CAMPUS_RUNTIME=runtime-fix-verify`:
 - [x] **P1-09** Add Redis ping & `DATABASE_UNAVAILABLE`/`CACHE_UNAVAILABLE` in `core/health.py`; mount `/admin/api/health/`; keep **all** endpoints authenticated (no `/api/live/`)
 - [x] **P1-10** Fix `/api/nonexistent/` message/headers, `/admin/api/nonexistent/` unauth `302` HTML & auth `"Ticket not found."` → JSON, distinct `CSRF_FAILED` `403`, `STATUS_ERRORS` 404/413/502–504, triple `never_cache`, duplicate admin titles
 - [x] **P1-11** Escape `location` consistently (keep `description` escaped), `SingleLineText` `\r`/`\n` checks, `account_email.lower()`, `TicketText` list/table spacing, remove double `scoped_ticket()`, validate `final_priority` JSON
-- [ ] **P2-01** Duplicate matching: remove unnecessary 525+525 fetches, `max_features`/`sublinear_tf` (preserve negations/error codes/building names — no blind generic stop-words), dash regex, `service="ordinary"` conflict, Unicode tokenizer, `review_history` tie-breaker, `GET /incidents/` SQL filtering, `truncated` semantics
-- [ ] **P2-02** Priority: derived `service_for()` check, `expired_override` audit on replace, no-op revision bump, `Resolved` triage PATCH `INVALID_TRANSITION`
-- [ ] **P2-03** Dashboard SQL: 2 grouped activity queries, 6 composite indexes via `campus_ops/install.py` `add_index`, UTC `Datetime` + Python range conversion (no `CONVERT_TZ`), `refresh_page` deadline guard, `opened` & `parse_datetime` guards, KPI label clarity
+- [x] **P2-01** Duplicate matching: remove unnecessary 525+525 fetches, `max_features`/`sublinear_tf` (preserve negations/error codes/building names — no blind generic stop-words), dash regex, `service="ordinary"` conflict, Unicode tokenizer, `review_history` tie-breaker, `GET /incidents/` SQL filtering, `truncated` semantics
+- [x] **P2-02** Priority: derived `service_for()` check, `expired_override` audit on replace, no-op revision bump, `Resolved` triage PATCH `INVALID_TRANSITION`
+- [x] **P2-03** Dashboard SQL: 2 grouped activity queries, 6 composite indexes via `campus_ops/install.py` `add_index`, UTC `Datetime` + Python range conversion (no `CONVERT_TZ`), `refresh_page` deadline guard, `opened` & `parse_datetime` guards, KPI label clarity
 - [ ] **P3-01** React `ErrorBoundary` + stale-chunk recovery
 - [ ] **P3-02** Support navigation preserving the 4-link sidebar decision (contextual `<SupportTabs />`, permanent links to Incidents/Publications, Support back button)
 - [ ] **P3-03** Stop `window.focus` from wiping drafts on transient errors; tighten `api.js` interceptor

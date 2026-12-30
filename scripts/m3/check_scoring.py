@@ -9,7 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 from incidents.matching import (
     Evidence, RankingUnavailable, TfidfVectorizer, location_similarity, match_band, normalize, rank_matches,
-    score_components,
+    score_components, tokenize_text,
 )
 from incidents.priority import band, score_priority
 
@@ -28,6 +28,10 @@ class M3Scoring(unittest.TestCase):
                          ["keep_separate", "review", "review", "bulk_confirmation"])
         self.assertEqual(normalize(" WI‑FI   LIC-04 Not "), "wifi lic-04 not")
         self.assertEqual(location_similarity("Science Block / Lab 2", "Science Block"), 0.5)
+        self.assertEqual(location_similarity("Block A-Lab 1", "Block A-Lab 2"), 0.5)
+        self.assertEqual(tokenize_text(normalize("परीक्षा पोर्टल-503 बंद है!")), ["परीक्षा", "पोर्टल-503", "बंद", "है"])
+        self.assertEqual(tokenize_text(normalize("WI-FI err-503 ERR_502 v1.2 not working. ?!")),
+                         ["wifi", "err-503", "err_502", "v1.2", "not", "working"])
 
     def test_ranking_ties_and_missing_evidence(self):
         query = Evidence("ticket", "q", "Exam portal 503", service="live_exam", activity=NOW)
