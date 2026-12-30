@@ -10,6 +10,9 @@ base = "support/publications/"
 send(reader, "GET", base, 403)
 values = {"kind":"Notice", "headline":"Fictional maintenance " + uuid4().hex[:8],
           "body":"Library sign-in is undergoing maintenance.", "audience":"Students", "pinned":True}
+send(support, "POST", base, 400, data={"values": values | {"report_fields": {
+    "resolution_actions": "Should be rejected.", "preventive_steps": "Should be rejected.",
+}}, "action": "save", "expected_revision": 0})
 draft = send(support, "POST", base, 201, data={"values":values, "action":"save","expected_revision":0})
 path = base + draft["id"] + "/"
 public = "publications/" + draft["id"] + "/"
@@ -19,7 +22,8 @@ assert send(support, "GET", path)["state"] == "Draft"
 publish = {"action":"publish", "expected_revision":1, "values":values, "confirmed":True}
 send(support, "PATCH", path, 400, data=publish | {"confirmed":False})
 send(support, "PATCH", path, data=publish)
-assert send(reader, "GET", public)["body"] == values["body"]
+notice_read = send(reader, "GET", public)
+assert notice_read["body"] == values["body"] and "report_fields" not in notice_read
 send(staff, "GET", public, 404)
 send(support, "PATCH", path, 409, data=publish)
 send(support, "PATCH", path, data=publish | {"expected_revision":2, "values":values | {"audience":"Department","department":"Arts"}})
@@ -32,6 +36,9 @@ send(reader, "GET", public, 404)
 send(support, "PATCH", path, data={"action":"archive","expected_revision":4,"confirmed":True})
 send(reader, "GET", public, 404)
 assert send(support, "GET", path)["state"] == "Archived"
+assert send(support, "PATCH", path, 409, data={
+    "action": "archive", "expected_revision": 5, "confirmed": True,
+})["error"]["code"] == "INVALID_STATE"
 print("Draft, explicit publish, correction, stale revision, department, expiry and archive passed.",flush=True)
 
 report = {**values,"kind":"Report","report_fields":{"resolution_actions":"Repaired the fictional service.",

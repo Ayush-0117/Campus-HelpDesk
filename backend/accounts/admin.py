@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.utils.html import format_html
 from django.contrib import admin
 from django.contrib.auth.admin import GroupAdmin, UserAdmin
@@ -17,6 +18,21 @@ class CampusUserCreationForm(UserCreationForm):
 class CampusUserChangeForm(UserChangeForm):
     class Meta(UserChangeForm.Meta):
         model = User
+
+    def clean(self):
+        cleaned = super().clean()
+        groups = cleaned.get("groups")
+        is_staff = cleaned.get("is_staff", self.instance.is_staff)
+        has_admin = (
+            any(group.name == "Admin" for group in groups)
+            if groups is not None
+            else (self.instance.pk and self.instance.groups.filter(name="Admin").exists())
+        )
+        if has_admin and not is_staff:
+            raise ValidationError(
+                {"is_staff": "Admin-group accounts must have Staff status enabled so they can sign into /admin/."}
+            )
+        return cleaned
 
 
 @admin.register(User)
@@ -60,8 +76,9 @@ class CampusUserAdmin(UserAdmin, ModelAdmin):
         return (*fields, "is_staff", "is_superuser", "user_permissions", "groups")
 
     def has_change_permission(self, request, obj=None):
-        if obj and obj.is_staff and not request.user.is_superuser:
-            return False
+        if obj and not request.user.is_superuser:
+            if obj.is_staff or obj.is_superuser or obj.groups.filter(name__in=("Admin", "Support")).exists():
+                return False
         return super().has_change_permission(request, obj)
     search_fields = ("email", "first_name", "last_name")
     ordering = ("email",)
@@ -72,7 +89,14 @@ admin.site.unregister(Group)
 
 @admin.register(Group)
 class CampusGroupAdmin(GroupAdmin, ModelAdmin):
-    pass
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
 
 
 @admin.register(CampusEnrollment)

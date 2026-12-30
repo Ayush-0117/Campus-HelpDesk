@@ -903,17 +903,17 @@ Run on `CAMPUS_RUNTIME=runtime-fix-verify`:
 - [x] **P0-04** Fix `README.md:171` `docker compose` & `--no-deps` note; structure `AI_USAGE.md` with 2 concise top examples (preserve all history verbatim)
 - [x] **P0-05** Back up the existing demo, seed a separate clean demo site, and keep tests on the disposable runtime
 - [x] **P0-06** Commit & push the reviewed baseline to `origin/main` and verify the clean clone
-- [ ] **P1-01** §14-compliant batch recovery (`retry-item` with `history_matches` + `abort` back to `In Progress`, never `Resolved` with failed members), traceback logging, reconcile lock, paginated failures, `after_commit` order, `override_data` `NULL`, default `"0"`
-- [ ] **P1-02** Enforce `parent.owner == payload.owner` on `follow_up_of` (Django + Frappe)
-- [ ] **P1-03** Make `"campus-api@example.com"` configurable via site config (`campus_api_user`)
-- [ ] **P1-04** §11-compliant missing-text guard (keep denominator formula intact; block `text is None` from `bulk_confirmation`, force `requires_individual_review=True`, rank real text higher)
-- [ ] **P1-05** Clear active priority floors prospectively on `Resolved` snapshots (single + batch)
-- [ ] **P1-06** Filter `campus-*` in 5-file cap, preserve PNG modes (no forced `RGBA`), rollback file cleanup, original-byte replay hash via `campus_ops` `Custom Field`, strict UUID regex, close `oriented` image
-- [ ] **P1-07** `Campus Publication` `Datetime` / strict UTC validation, `report_fields` Notice guard (request + response), `INVALID_STATE` registered in `WorkflowConflict.messages`
-- [ ] **P1-08** Protect `Admin`/`Support` & `is_superuser` in `CampusUserAdmin`, superuser-only `CampusGroupAdmin`, prevent `Admin`+`is_staff=False` lockout, check `is_active`
-- [ ] **P1-09** Add Redis ping & `DATABASE_UNAVAILABLE`/`CACHE_UNAVAILABLE` in `core/health.py`; mount `/admin/api/health/`; keep **all** endpoints authenticated (no `/api/live/`)
-- [ ] **P1-10** Fix `/api/nonexistent/` message/headers, `/admin/api/nonexistent/` unauth `302` HTML & auth `"Ticket not found."` → JSON, distinct `CSRF_FAILED` `403`, `STATUS_ERRORS` 404/413/502–504, triple `never_cache`, duplicate admin titles
-- [ ] **P1-11** Escape `location` consistently (keep `description` escaped), `SingleLineText` `\r`/`\n` checks, `account_email.lower()`, `TicketText` list/table spacing, remove double `scoped_ticket()`, validate `final_priority` JSON
+- [x] **P1-01** §14-compliant batch recovery (`retry-item` with `history_matches` + `abort` back to `In Progress`, never `Resolved` with failed members), traceback logging, reconcile lock, paginated failures, `after_commit` order, `override_data` `NULL`, default `"0"`
+- [x] **P1-02** Enforce `parent.owner == payload.owner` on `follow_up_of` (Django + Frappe)
+- [x] **P1-03** Make `"campus-api@example.com"` configurable via site config (`campus_api_user`)
+- [x] **P1-04** §11-compliant missing-text guard (keep denominator formula intact; block `text is None` from `bulk_confirmation`, force `requires_individual_review=True`, rank real text higher)
+- [x] **P1-05** Clear active priority floors prospectively on `Resolved` snapshots (single + batch)
+- [x] **P1-06** Filter `campus-*` in 5-file cap, preserve PNG modes (no forced `RGBA`), rollback file cleanup, original-byte replay hash via `campus_ops` `Custom Field`, strict UUID regex, close `oriented` image
+- [x] **P1-07** `Campus Publication` `Datetime` / strict UTC validation, `report_fields` Notice guard (request + response), `INVALID_STATE` registered in `WorkflowConflict.messages`
+- [x] **P1-08** Protect `Admin`/`Support` & `is_superuser` in `CampusUserAdmin`, superuser-only `CampusGroupAdmin`, prevent `Admin`+`is_staff=False` lockout, check `is_active`
+- [x] **P1-09** Add Redis ping & `DATABASE_UNAVAILABLE`/`CACHE_UNAVAILABLE` in `core/health.py`; mount `/admin/api/health/`; keep **all** endpoints authenticated (no `/api/live/`)
+- [x] **P1-10** Fix `/api/nonexistent/` message/headers, `/admin/api/nonexistent/` unauth `302` HTML & auth `"Ticket not found."` → JSON, distinct `CSRF_FAILED` `403`, `STATUS_ERRORS` 404/413/502–504, triple `never_cache`, duplicate admin titles
+- [x] **P1-11** Escape `location` consistently (keep `description` escaped), `SingleLineText` `\r`/`\n` checks, `account_email.lower()`, `TicketText` list/table spacing, remove double `scoped_ticket()`, validate `final_priority` JSON
 - [ ] **P2-01** Duplicate matching: remove unnecessary 525+525 fetches, `max_features`/`sublinear_tf` (preserve negations/error codes/building names — no blind generic stop-words), dash regex, `service="ordinary"` conflict, Unicode tokenizer, `review_history` tie-breaker, `GET /incidents/` SQL filtering, `truncated` semantics
 - [ ] **P2-02** Priority: derived `service_for()` check, `expired_override` audit on replace, no-op revision bump, `Resolved` triage PATCH `INVALID_TRANSITION`
 - [ ] **P2-03** Dashboard SQL: 2 grouped activity queries, 6 composite indexes via `campus_ops/install.py` `add_index`, UTC `Datetime` + Python range conversion (no `CONVERT_TZ`), `refresh_page` deadline guard, `opened` & `parse_datetime` guards, KPI label clarity

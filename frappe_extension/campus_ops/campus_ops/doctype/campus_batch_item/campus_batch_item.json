@@ -45,7 +45,8 @@
     {
       "fieldname": "attempts",
       "label": "Attempts",
-      "fieldtype": "Int"
+      "fieldtype": "Int",
+      "default": "0"
     },
     {
       "fieldname": "failure_code",

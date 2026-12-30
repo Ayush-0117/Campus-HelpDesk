@@ -38,8 +38,10 @@ class TicketText(HTMLParser):
             self.parts.append("\n")
 
     def handle_endtag(self, tag):
-        if tag in ("p", "div"):
+        if tag in ("p", "div", "li", "tr"):
             self.parts.append("\n")
+        elif tag in ("td", "th"):
+            self.parts.append(" ")
 
 
 def timestamp(value):
@@ -109,7 +111,7 @@ def create_ticket(request):
         "subject": fields["title"], "description": escape(fields["description"], quote=False),
         "ticket_type": fields["category"], "raised_by": fields["requester_email"], "status": "Open",
         OWNER: owner, SUBMISSION: scoped_key, DIGEST: digest,
-        SUBCATEGORY: fields["subcategory"] or "Other", LOCATION: fields["location"],
+        SUBCATEGORY: fields["subcategory"] or "Other", LOCATION: escape(fields["location"], quote=False),
     }
     if other_category:
         payload[OTHER_CATEGORY] = escape(other_category, quote=False)
@@ -120,6 +122,8 @@ def create_ticket(request):
                 raise ValidationError({"category": "Select an active ticket type."})
             if "follow_up_of" in fields:
                 parent = scoped_ticket(client, request.user, fields["follow_up_of"], ["name", "status", OWNER])
+                if parent.get(OWNER) != owner:
+                    raise NotFound("Ticket not found.")
                 if parent["status"] != "Resolved":
                     raise ValidationError({"follow_up_of": "Choose a resolved ticket."})
                 payload[FOLLOW_UP] = str(parent["name"])
@@ -139,6 +143,8 @@ def create_ticket(request):
                 if not rows:
                     raise original_error
             else:
+                if row.get("error") == "NOT_FOUND":
+                    raise NotFound("Ticket not found.")
                 if row.get("error") == "HISTORY_MISMATCH":
                     raise WorkflowConflict("HISTORY_MISMATCH")
                 if row.get("status") != "Open" or row.get(OWNER) != owner or row.get(DIGEST) != digest:
@@ -180,11 +186,11 @@ def tickets(request):
 
 def scoped_ticket(client, user, ticket_id, fields, *, known_status=True):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,140}", ticket_id):
-        raise NotFound()
+        raise NotFound("Ticket not found.")
     filters = ticket_scope(user, known_status=known_status)
     rows = client.list_tickets(filters + [["name", "=", ticket_id]], fields)
     if not rows:
-        raise NotFound()
+        raise NotFound("Ticket not found.")
     return rows[0]
 
 

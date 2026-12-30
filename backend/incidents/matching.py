@@ -117,14 +117,27 @@ def rank_matches(query, candidates):
             "subcategory": same_known(query.subcategory, candidate.subcategory),
             "location": location_similarity(query.location, candidate.location), "time": time,
         })
+        band = match_band(score)
+        reason_flags = []
+        if text is None:
+            reason_flags.append("missing_text")
+            if band == "bulk_confirmation":
+                band = "review"
+        if service_conflict:
+            reason_flags.append("service_conflict")
         matches.append({
-            "kind": candidate.kind, "id": candidate.id, "score": score, "band": match_band(score),
+            "kind": candidate.kind, "id": candidate.id, "score": score, "band": band,
             "components": components, "version": MATCH_VERSION, "service_conflict": service_conflict,
+            "reason_flags": reason_flags,
             "requires_individual_review": text is None or service_conflict,
         })
-    matches.sort(key=lambda match: (-match["score"], match["id"], match["kind"]))
+    matches.sort(key=lambda match: (
+        match["components"]["text"]["value"] is None, -match["score"], match["id"], match["kind"]
+    ))
     for match, alternative in zip(matches, matches[1:]):
-        if alternative["score"] >= 65 and match["score"] - alternative["score"] < 5:
+        if (match["components"]["text"]["value"] is not None
+                and alternative["components"]["text"]["value"] is not None
+                and alternative["score"] >= 65 and match["score"] - alternative["score"] < 5):
             match["requires_individual_review"] = True
             alternative["requires_individual_review"] = True
     return matches

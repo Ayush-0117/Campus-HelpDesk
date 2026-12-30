@@ -80,7 +80,11 @@ export function Dashboard({ tickets = false }) {
             <Link state={{ back: (tickets ? "/support/tickets" : "/support") + "?" + query }}
               className="min-w-0 break-words font-semibold underline" to={row.kind === "incident" ? `/support/incidents/${row.id}` : `/tickets/${row.id}`}>{row.title}</Link>
             <div className="flex flex-wrap gap-2">
-              <Badge value={row.priority || "Priority pending"}>{row.priority && row.raw_score != null ? `${row.priority} · ${row.raw_score.toFixed(1)}` : undefined}</Badge>
+              <Badge value={row.state === "Resolved" && row.priority ? "Final priority" : (row.priority || "Priority pending")}>
+                {row.priority && row.raw_score != null
+                  ? `${row.state === "Resolved" ? "Final · " : ""}${row.priority} · ${row.raw_score.toFixed(1)}`
+                  : undefined}
+              </Badge>
               <Badge value={row.state} />
             </div>
           </div>

@@ -139,10 +139,13 @@ class FrappeClient:
             "order_by": "creation asc, name asc",
         })
 
-    def upload_ticket_image(self, ticket_id, filename, content, content_type):
+    def upload_ticket_image(self, ticket_id, filename, content, content_type, original_sha256=""):
+        data = {"ticket_id": ticket_id, "filename": filename}
+        if original_sha256:
+            data["original_sha256"] = original_sha256
         return self._request(
             "POST", dict, path="/api/method/campus_ops.files.attach", envelope="message",
-            data={"ticket_id": ticket_id, "filename": filename},
+            data=data,
             files={"file": (filename, content, content_type)},
         )
 
@@ -168,11 +171,12 @@ class FrappeClient:
         except requests.RequestException:
             raise FrappeUnavailable() from None
 
-    def batch(self, batch_id, retry=False):
+    def batch(self, batch_id, retry=False, *, failure_start=0, failure_limit=50):
         path = "/api/method/campus_ops.batches." + ("reconcile" if retry else "batch_details")
+        options = {"batch_id": batch_id, "failure_start": failure_start, "failure_limit": failure_limit}
         if retry:
-            return self._request("POST", dict, path=path, envelope="message", json={"batch_id": batch_id})
-        return self._request("GET", dict, path=path, envelope="message", params={"batch_id": batch_id})
+            return self._request("POST", dict, path=path, envelope="message", json=options)
+        return self._request("GET", dict, path=path, envelope="message", params=options)
 
     def publications(self, payload):
         return self._request("POST", dict, "/api/method/campus_ops.publications.browse", envelope="message", json=payload)

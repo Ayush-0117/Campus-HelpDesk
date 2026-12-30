@@ -9,7 +9,7 @@ from uuid import NAMESPACE_URL, uuid5
 from live_http import ROOT, login, send
 
 credentials = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve()
-assert credentials.parents[4].name == "runtime-m3-verify"
+assert credentials.parents[4].name in {"runtime-m3-verify", "runtime-fix-verify"}
 sys.path.insert(0, str(ROOT/"backend"))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE","config.settings")
 import django
@@ -106,9 +106,11 @@ while not job.is_finished:
 """)
         preview=send(support,"GET",path+action+"/")
         assert len(preview["eligible"])==300
+        begin_time = time.monotonic()
         batch=mutate(path+action+"/",{"expected_revision":preview["revision"],"preview_key":preview["preview_key"],
                      "resolution_note":"Fictional laboratory access restored." if action=="resolve" else ""},
                      "batch-"+action,(202,))["batch_id"]
+        print(f"{action} created the 300-item batch in {time.monotonic() - begin_time:.2f}s.", flush=True)
     if interrupt and action == "resolve":
         try:
             bench("""from campus_ops import batches

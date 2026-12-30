@@ -5,7 +5,6 @@ from functools import wraps
 
 from django.urls import include, path, re_path
 from django.views.generic import RedirectView
-from django.views.decorators.cache import never_cache
 
 from core.health import health
 from core.browser import portal
@@ -16,7 +15,7 @@ from accounts.views import me
 from accounts.permissions import can_read_all, uses_admin_workspace
 from .admin import workspace
 from incidents.dashboard import dashboard
-from incidents.batches import batch_command, batch_status
+from incidents.batches import batch_command, batch_recovery, batch_status
 from incidents.ticket_priority import ticket_priority
 from incidents.views import agents, classification, incident_detail, incidents, matches, members, review_queue
 from publications.views import publications
@@ -25,11 +24,8 @@ from tickets.evidence import ticket_files, ticket_image
 from tickets.workflow import change_status, history
 
 
-admin.site.site_header = "Campus Helpdesk administration"
-
-admin.site.site_title = "Campus account administration"
-admin.site.index_title = "Administration overview"
 admin.site.site_url = "/admin/"
+
 
 def regular_api(view):
     @wraps(view)
@@ -38,7 +34,7 @@ def regular_api(view):
             return error_response(request, 403, "admin_workspace_required", "Use the Admin workspace for this account.")
         return view(request, *args, **kwargs)
 
-    return never_cache(guarded)
+    return guarded
 
 
 def admin_api(view):
@@ -48,48 +44,60 @@ def admin_api(view):
             return error_response(request, 403, "FORBIDDEN", "Administrator access required.")
         return view(request, *args, **kwargs)
 
-    return never_cache(guarded)
+    return guarded
+
+
+def api_not_found(request, _unmatched=""):
+    if not request.user.is_authenticated:
+        return error_response(request, 403)
+    return error_response(request, 404, "NOT_FOUND", "Endpoint not found.")
 
 
 api_patterns = [
-    path("health/", never_cache(health)),
-    path("me/", never_cache(me)),
-    path("categories/", never_cache(categories)),
-    path("support/dashboard/", never_cache(dashboard), {"mode": "summary"}),
-    path("support/queue/", never_cache(dashboard), {"mode": "queue"}),
-    path("support/tickets/", never_cache(dashboard), {"mode": "tickets"}),
-    path("support/refresh/", never_cache(dashboard), {"mode": "refresh"}),
-    path("support/agents/", never_cache(agents)),
-    path("support/review/", never_cache(review_queue)),
-    path("incidents/<str:incident_id>/start/", never_cache(batch_command), {"action": "start"}),
-    path("incidents/<str:incident_id>/resolve/", never_cache(batch_command), {"action": "resolve"}),
-    path("batches/<str:batch_id>/", never_cache(batch_status)),
-    path("batches/<str:batch_id>/retry/", never_cache(batch_status), {"retry": True}),
-    path("publications/", never_cache(publications)),
-    path("publications/<str:publication_id>/", never_cache(publications)),
-    path("support/publications/", never_cache(publications), {"editor": True}),
-    path("support/publications/<str:publication_id>/", never_cache(publications), {"editor": True}),
-    path("incidents/", never_cache(incidents)),
-    path("incidents/<str:incident_id>/", never_cache(incident_detail)),
-    path("incidents/<str:incident_id>/members/", never_cache(members)),
-    path("tickets/", never_cache(tickets)),
-    path("tickets/submission/", never_cache(submissions)),
-    path("tickets/<str:ticket_id>/", never_cache(detail)),
-    path("tickets/<str:ticket_id>/priority/", never_cache(ticket_priority)),
-    path("tickets/<str:ticket_id>/status/", never_cache(change_status)),
-    path("tickets/<str:ticket_id>/matches/", never_cache(matches)),
-    path("tickets/<str:ticket_id>/classification/", never_cache(classification)),
-    path("tickets/<str:ticket_id>/history/", never_cache(history)),
-    path("tickets/<str:ticket_id>/files/", never_cache(ticket_files)),
-    path("tickets/<str:ticket_id>/files/<str:file_id>/", never_cache(ticket_image)),
+    path("health/", health),
+    path("me/", me),
+    path("categories/", categories),
+    path("support/dashboard/", dashboard, {"mode": "summary"}),
+    path("support/queue/", dashboard, {"mode": "queue"}),
+    path("support/tickets/", dashboard, {"mode": "tickets"}),
+    path("support/refresh/", dashboard, {"mode": "refresh"}),
+    path("support/agents/", agents),
+    path("support/review/", review_queue),
+    path("incidents/<str:incident_id>/start/", batch_command, {"action": "start"}),
+    path("incidents/<str:incident_id>/resolve/", batch_command, {"action": "resolve"}),
+    path("incidents/<str:incident_id>/batches/<str:batch_id>/retry-item/", batch_recovery,
+         {"action": "retry_batch_item"}),
+    path("incidents/<str:incident_id>/batches/<str:batch_id>/abort/", batch_recovery,
+         {"action": "abort_batch"}),
+    path("batches/<str:batch_id>/", batch_status),
+    path("batches/<str:batch_id>/retry/", batch_status, {"retry": True}),
+    path("publications/", publications),
+    path("publications/<str:publication_id>/", publications),
+    path("support/publications/", publications, {"editor": True}),
+    path("support/publications/<str:publication_id>/", publications, {"editor": True}),
+    path("incidents/", incidents),
+    path("incidents/<str:incident_id>/", incident_detail),
+    path("incidents/<str:incident_id>/members/", members),
+    path("tickets/", tickets),
+    path("tickets/submission/", submissions),
+    path("tickets/<str:ticket_id>/", detail),
+    path("tickets/<str:ticket_id>/priority/", ticket_priority),
+    path("tickets/<str:ticket_id>/status/", change_status),
+    path("tickets/<str:ticket_id>/matches/", matches),
+    path("tickets/<str:ticket_id>/classification/", classification),
+    path("tickets/<str:ticket_id>/history/", history),
+    path("tickets/<str:ticket_id>/files/", ticket_files),
+    path("tickets/<str:ticket_id>/files/<str:file_id>/", ticket_image),
 ]
 
 admin_api_patterns = [
     path("support/dashboard/", admin_api(dashboard), {"mode": "admin_summary"}),
     *[
         path(str(route.pattern), admin_api(route.callback), route.default_args)
-        for route in api_patterns if str(route.pattern) not in ("health/", "support/dashboard/")
+        for route in api_patterns if str(route.pattern) != "support/dashboard/"
     ],
+    path("", admin_api(api_not_found)),
+    path("<path:_unmatched>", admin_api(api_not_found)),
 ]
 
 urlpatterns = [
@@ -101,7 +109,7 @@ urlpatterns = [
     path("api/", include([
         path(str(route.pattern), regular_api(route.callback), route.default_args)
         for route in api_patterns
-    ])),
+    ] + [path("", regular_api(api_not_found)), path("<path:_unmatched>", regular_api(api_not_found))])),
     path("admin/api/", include(admin_api_patterns)),
     re_path(r"^admin/(?:support|tickets)(?:/.*)?$", admin.site.admin_view(workspace)),
     path("admin/", admin.site.urls),

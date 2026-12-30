@@ -2,7 +2,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from tickets.catalog import CATEGORIES
-from tickets.serializers import StrictSerializer, TextInput
+from tickets.serializers import SingleLineText, StrictSerializer, TextInput
 from .policy import BANDS, SERVICES, SEVERITY, URGENCY
 
 
@@ -25,7 +25,7 @@ class PreviewEvidence(serializers.DictField):
 
 class NewIncident(StrictSerializer):
     expected_evidence = PreviewEvidence(required=False)
-    title = TextInput(max_length=140)
+    title = SingleLineText(max_length=140)
     description = TextInput(max_length=2000)
     service = serializers.ChoiceField(choices=SERVICES)
     severity = serializers.ChoiceField(choices=SEVERITY)
@@ -90,8 +90,8 @@ class Classification(Revision):
     expected_modified = serializers.DateTimeField()
     category = serializers.ChoiceField(choices=CATEGORIES)
     subcategory = TextInput(max_length=100, allow_blank=True, default="")
-    location = TextInput(max_length=140, allow_blank=True, default="")
-    other_category = TextInput(max_length=100, allow_blank=True, default="")
+    location = SingleLineText(max_length=140, allow_blank=True, default="")
+    other_category = SingleLineText(max_length=100, allow_blank=True, default="")
     reason = TextInput(max_length=500)
 
     def validate(self, data):

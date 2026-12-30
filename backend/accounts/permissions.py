@@ -9,13 +9,15 @@ def group_names(user):
 
 
 def uses_admin_workspace(user):
-    return user.is_authenticated and (
+    return bool(user and user.is_authenticated and user.is_active and (
         user.is_staff or user.is_superuser or "Admin" in group_names(user)
-    )
+    ))
 
 
 def can_read_all(user):
-    return user.is_superuser or bool(group_names(user) & {"Support", "Admin"})
+    return bool(user and user.is_authenticated and user.is_active and (
+        user.is_superuser or bool(group_names(user) & {"Support", "Admin"})
+    ))
 
 
 class CampusAccess(BasePermission):

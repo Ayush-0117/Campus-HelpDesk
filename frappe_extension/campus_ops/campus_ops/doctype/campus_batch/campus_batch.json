@@ -10,7 +10,8 @@
     "actor_uuid",
     "resolution_note",
     "state",
-    "finished_at"
+    "finished_at",
+    "reconcile_requested_at"
   ],
   "fields": [
     {
@@ -42,6 +43,11 @@
     {
       "fieldname": "finished_at",
       "label": "Finished At",
+      "fieldtype": "Datetime"
+    },
+    {
+      "fieldname": "reconcile_requested_at",
+      "label": "Last Queue Request",
       "fieldtype": "Datetime"
     }
   ],

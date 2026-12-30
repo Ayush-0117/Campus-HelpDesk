@@ -41,6 +41,24 @@ class M3Scoring(unittest.TestCase):
         self.assertTrue(scores[1]["requires_individual_review"])
         self.assertIsNone(scores[2]["components"]["text"]["points"])
         self.assertEqual(scores[2]["components"]["time"]["value"], 0)
+        self.assertIn("missing_text", scores[2]["reason_flags"])
+
+    def test_missing_text_never_bulk_confirms_or_outranks_text(self):
+        common = {"category": "Campus Network", "subcategory": "Wi-Fi", "location": "Block A", "activity": NOW}
+        query = Evidence("ticket", "q", "wifi down", **common)
+        junk = Evidence("ticket", "junk", "?!", **common)
+        real = Evidence("ticket", "real", "campus wireless disconnected", category="Other",
+                        subcategory="Error message", location="Block B", activity=NOW - timedelta(hours=12))
+        time_only = Evidence("ticket", "time", "?!", activity=NOW)
+        ranked = rank_matches(query, [junk, time_only, real])
+        self.assertEqual([row["id"] for row in ranked], ["real", "junk", "time"])
+        for missing in ranked[1:]:
+            self.assertNotEqual(missing["band"], "bulk_confirmation")
+            self.assertEqual(missing["band"], "review")
+            self.assertTrue(missing["requires_individual_review"])
+            self.assertIn("missing_text", missing["reason_flags"])
+        self.assertAlmostEqual(ranked[1]["score"], 100.0)
+        self.assertAlmostEqual(ranked[2]["score"], 100.0)
 
     def test_priority_cutoffs_reporters_and_floors(self):
         self.assertEqual([band(value) for value in (34.99, 35, 59.99, 60, 79.99, 80)],

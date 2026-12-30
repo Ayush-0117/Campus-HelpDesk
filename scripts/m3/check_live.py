@@ -176,6 +176,7 @@ try:
     assert any(json.loads(row.details).get("assignment") == {"from": previous, "to": current} for row in audits)
     snapshot = json.loads(frappe.db.get_value("Campus Incident", inc, "priority_snapshot"))
     assert snapshot["version"] == "priority-v2" and len(snapshot["components"]) == 5
+    assert frappe.db.get_value("Campus Incident", inc, "override_data") is None
 finally:
     frappe.destroy()
 """

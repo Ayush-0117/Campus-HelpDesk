@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from django.utils import timezone
 
 from rest_framework import serializers
@@ -9,16 +10,32 @@ from rest_framework.response import Response
 
 from core.errors import WorkflowConflict
 from core.frappe_client import FrappeClient
-from tickets.serializers import TextInput
+from tickets.serializers import StrictSerializer, TextInput
 from .serializers import Revision
 from .views import priority_for
 from .ticket_priority import evaluate
-from .views import SupportAccess, incident_for, operation, run_command, validated
+from .views import SupportAccess, check_result, incident_for, operation, run_command, validated
 
 
 class BatchRequest(Revision):
     preview_key = serializers.RegexField(r"^[a-f0-9]{64}$")
     resolution_note = TextInput(max_length=2000, allow_blank=True, default="")
+
+
+class FailurePage(serializers.Serializer):
+    failure_start = serializers.IntegerField(min_value=0, max_value=2_147_483_647, default=0)
+    failure_limit = serializers.IntegerField(min_value=1, default=50)
+
+
+class RetryItem(Revision):
+    ticket_id = serializers.RegexField(r"^[A-Za-z0-9_-]{1,140}$")
+    expected_revision = serializers.IntegerField(min_value=1, max_value=3)
+    reason = TextInput(max_length=500)
+
+
+class AbortBatch(StrictSerializer):
+    expected_incident_revision = serializers.IntegerField(min_value=1)
+    reason = TextInput(max_length=500)
 
 
 @api_view(["GET", "POST"])
@@ -44,11 +61,12 @@ def batch_command(request, incident_id, action):
         if values["preview_key"] != key:
             raise WorkflowConflict("REVIEW_CHANGED")
         score_time = timezone.now()
-        final_scores = {str(member["name"]): evaluate(member, score_time)[1] for member in row["members"]
-                        if action == "resolve" and member["status"] == "In Progress"}
+        final_scores = {str(member["name"]): evaluate({**member, "status": "Resolved"}, score_time)[1]
+                        for member in row["members"] if action == "resolve" and member["status"] == "In Progress"}
+        incident_row = {**row, "state": "Resolved"} if action == "resolve" else row
         result = run_command(client, identity, action, {"incident_id": incident_id, "note": values["resolution_note"],
                              "expected_revision": values["expected_revision"], "preview": members, "final_scores": final_scores,
-                             "incident_priority": priority_for(row, row["members"], score_time)["priority"]})
+                             "incident_priority": priority_for(incident_row, row["members"], score_time)["priority"]})
         return Response(result, status=202)
 
 
@@ -58,8 +76,21 @@ def batch_status(request, batch_id, retry=False):
     if retry != (request.method == "POST"):
         from rest_framework.exceptions import MethodNotAllowed
         raise MethodNotAllowed(request.method)
+    page = validated(FailurePage, request.query_params)
+    page["failure_limit"] = min(page["failure_limit"], 100)
     with FrappeClient() as client:
-        result = client.batch(batch_id, retry)
-    if result.get("error") == "NOT_FOUND":
+        return Response(check_result(client.batch(batch_id, retry, **page)))
+
+
+@api_view(["POST"])
+@permission_classes([SupportAccess])
+def batch_recovery(request, incident_id, batch_id, action):
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,140}", name) for name in (incident_id, batch_id)):
         raise NotFound()
-    return Response(result)
+    retrying = action == "retry_batch_item"
+    values = validated(RetryItem if retrying else AbortBatch, request.data)
+    data = {**values, "incident_id": incident_id, "batch_id": batch_id}
+    with FrappeClient() as client:
+        identity, replay = operation(client, request, action, data, incident_id)
+        result = replay or run_command(client, identity, action, data)
+    return Response(result, status=202 if retrying else 200)

@@ -21,17 +21,33 @@ MAX_BYTES = 5 * 1024 * 1024
 MAX_PIXELS = 20_000_000
 MAX_EDGE = 8192
 FORMATS = {"JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"), "WEBP": ("webp", "image/webp")}
-EVIDENCE_NAME = re.compile(r"campus-[0-9a-f]{16}-[0-9a-f-]{36}\.(jpg|png|webp)")
+EVIDENCE_NAME = re.compile(
+    r"campus-[0-9a-f]{16}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)"
+)
 
 
 class ImageTooLarge(APIException):
     status_code = 413
+    default_code = "IMAGE_TOO_LARGE"
     default_detail = "Each image must be 5 MB or smaller."
 
 
 class ImageUpload(StrictSerializer):
     upload_id = serializers.UUIDField()
     file = serializers.FileField()
+
+
+def digest_upload(file):
+    hasher = hashlib.sha256()
+    total = 0
+    file.seek(0)
+    for chunk in file.chunks():
+        total += len(chunk)
+        if total > MAX_BYTES:
+            raise ImageTooLarge()
+        hasher.update(chunk)
+    file.seek(0)
+    return hasher.hexdigest()
 
 
 def sanitize_image(file):
@@ -46,12 +62,35 @@ def sanitize_image(file):
                 raise ValidationError({"file": "Choose a still image."})
             image_format = original.format
             oriented = ImageOps.exif_transpose(original)
-            mode = "RGB" if image_format == "JPEG" else "RGBA"
-            with oriented.convert(mode) as clean:
-                clean.info.clear()
+            converted = None
+            try:
+                has_alpha = oriented.mode in ("RGBA", "LA", "PA") or "transparency" in oriented.info
+                if image_format == "JPEG":
+                    if has_alpha:
+                        rgba = oriented.convert("RGBA")
+                        try:
+                            converted = Image.new("RGB", rgba.size, (255, 255, 255))
+                            converted.paste(rgba, mask=rgba.split()[3])
+                        finally:
+                            rgba.close()
+                    else:
+                        converted = oriented.convert("RGB")
+                elif image_format == "PNG" and oriented.mode in ("L", "LA", "RGB", "RGBA"):
+                    converted = oriented.copy()
+                elif image_format == "PNG" and oriented.mode == "P" and "transparency" not in oriented.info:
+                    converted = oriented.copy()
+                else:
+                    target_mode = "RGBA" if has_alpha else "RGB"
+                    converted = oriented.convert(target_mode)
+                converted.info.clear()
                 with BytesIO() as buffer:
-                    clean.save(buffer, format=image_format)
+                    converted.save(buffer, format=image_format)
                     content = buffer.getvalue()
+            finally:
+                if converted is not None and converted is not oriented and converted is not original:
+                    converted.close()
+                if oriented is not original:
+                    oriented.close()
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         raise ValidationError({"file": "Choose a valid JPEG, PNG or WebP image."}) from None
     if len(content) > MAX_BYTES:
@@ -86,11 +125,13 @@ def ticket_files(request, ticket_id):
             raise ValidationError({"file": "Upload one image per request."})
         form = ImageUpload(data=request.data)
         form.is_valid(raise_exception=True)
-        (extension, content_type), content = sanitize_image(form.validated_data["file"])
+        uploaded = form.validated_data["file"]
+        original_sha256 = digest_upload(uploaded)
+        (extension, content_type), content = sanitize_image(uploaded)
         prefix = hashlib.sha256(ticket_id.encode()).hexdigest()[:16]
         stem = f"campus-{prefix}-{form.validated_data['upload_id']}"
         filename = f"{stem}.{extension}"
-        row = client.upload_ticket_image(ticket_id, filename, content, content_type)
+        row = client.upload_ticket_image(ticket_id, filename, content, content_type, original_sha256)
         if row.get("error") == "IMAGE_LIMIT":
             raise ValidationError({"file": "This ticket already has five private images."})
         if row.get("error") == "IDEMPOTENCY_CONFLICT":

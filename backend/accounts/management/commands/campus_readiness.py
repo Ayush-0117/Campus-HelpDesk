@@ -12,4 +12,4 @@ class Command(BaseCommand):
             check_dependencies()
         except APIException as error:
             raise CommandError(error.default_detail) from None
-        self.stdout.write("Django database and Frappe are ready.")
+        self.stdout.write("Django database, configured cache and Frappe are ready.")

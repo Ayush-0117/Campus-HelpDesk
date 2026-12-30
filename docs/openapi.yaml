@@ -712,6 +712,9 @@ paths:
     get:
       summary: Read committed batch progress
       description: Access requires Support access.
+      parameters:
+      - $ref: '#/components/parameters/BatchFailureStart'
+      - $ref: '#/components/parameters/BatchFailureLimit'
       responses:
         '200':
           description: OK
@@ -721,8 +724,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
+                $ref: '#/components/schemas/BatchProgress'
         '400': *id001
         '403': *id002
         '404': *id003
@@ -921,7 +923,7 @@ paths:
       schema: *id008
     post:
       summary: Reconcile batch outcomes
-      description: Access requires Support access.
+      description: Access requires Support access. Repeated requests within 30 seconds share the last queue request.
       responses:
         '200':
           description: OK
@@ -931,8 +933,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
+                $ref: '#/components/schemas/BatchProgress'
         '400': *id001
         '403': *id002
         '404': *id003
@@ -944,6 +945,100 @@ paths:
         '429': *id004
       parameters:
       - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/BatchFailureStart'
+      - $ref: '#/components/parameters/BatchFailureLimit'
+  /incidents/{incident_id}/batches/{batch_id}/retry-item/:
+    parameters:
+    - $ref: '#/components/parameters/BatchIncidentId'
+    - $ref: '#/components/parameters/RecoveryBatchId'
+    post:
+      summary: Retry one failed batch item using its original operation ID
+      description: Requires Support access and consistent ticket history. Use the current ticket revision.
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ticket_id, expected_revision, reason]
+              properties:
+                ticket_id: {$ref: '#/components/schemas/BatchRecordId'}
+                expected_revision: {type: integer, minimum: 1, maximum: 3}
+                reason: {$ref: '#/components/schemas/BatchRecoveryReason'}
+      responses:
+        '202':
+          description: Failed item reset to Pending and scheduled after commit.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [batch_id, ticket_id, expected_revision, outcome]
+                properties:
+                  batch_id: {$ref: '#/components/schemas/BatchRecordId'}
+                  ticket_id: {$ref: '#/components/schemas/BatchRecordId'}
+                  expected_revision: {type: integer, minimum: 1, maximum: 3}
+                  outcome: {const: Pending}
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '429': *id004
+        '503': *id005
+        '504': *id006
+  /incidents/{incident_id}/batches/{batch_id}/abort/:
+    parameters:
+    - $ref: '#/components/parameters/BatchIncidentId'
+    - $ref: '#/components/parameters/RecoveryBatchId'
+    post:
+      summary: Abort an active batch that has failed items
+      description: Requires Support access. Releases the incident and preserves committed ticket outcomes and history.
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_incident_revision, reason]
+              properties:
+                expected_incident_revision: {type: integer, minimum: 1}
+                reason: {$ref: '#/components/schemas/BatchRecoveryReason'}
+      responses:
+        '200':
+          description: Batch aborted and incident unlocked.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [batch_id, state, incident_state, revision, counts]
+                properties:
+                  batch_id: {$ref: '#/components/schemas/BatchRecordId'}
+                  state: {const: Aborted}
+                  incident_state: {enum: [Open, In Progress]}
+                  revision: {type: integer, minimum: 1}
+                  counts: {$ref: '#/components/schemas/BatchCounts'}
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '429': *id004
+        '503': *id005
+        '504': *id006
   /tickets/{ticket_id}/classification/:
     parameters:
     - in: path
@@ -1339,6 +1434,25 @@ components:
     RequestId:
       schema: *id008
   parameters:
+    BatchIncidentId:
+      in: path
+      name: incident_id
+      required: true
+      schema: {$ref: '#/components/schemas/BatchRecordId'}
+    RecoveryBatchId:
+      in: path
+      name: batch_id
+      required: true
+      schema: {$ref: '#/components/schemas/BatchRecordId'}
+    BatchFailureStart:
+      in: query
+      name: failure_start
+      schema: {type: integer, minimum: 0, maximum: 2147483647, default: 0}
+    BatchFailureLimit:
+      in: query
+      name: failure_limit
+      description: The server caps page size at 100.
+      schema: {type: integer, minimum: 1, default: 50}
     Page:
       in: query
       name: page
@@ -1370,6 +1484,40 @@ components:
         type: string
         format: uuid
   schemas:
+    BatchRecordId:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,140}$'
+    BatchRecoveryReason:
+      type: string
+      minLength: 1
+      maxLength: 500
+      pattern: '\S'
+    BatchCounts:
+      type: object
+      required: [Pending, Failed, Succeeded]
+      properties:
+        Pending: {type: integer, minimum: 0}
+        Failed: {type: integer, minimum: 0}
+        Succeeded: {type: integer, minimum: 0}
+    BatchProgress:
+      type: object
+      required: [id, incident, target_status, state, counts, failures, failures_truncated]
+      properties:
+        id: {$ref: '#/components/schemas/BatchRecordId'}
+        incident: {$ref: '#/components/schemas/BatchRecordId'}
+        target_status: {enum: [In Progress, Resolved]}
+        state: {enum: [Active, Completed, Aborted]}
+        counts: {$ref: '#/components/schemas/BatchCounts'}
+        failures:
+          type: array
+          items:
+            type: object
+            required: [ticket, failure_code, attempts]
+            properties:
+              ticket: {$ref: '#/components/schemas/BatchRecordId'}
+              failure_code: {type: string}
+              attempts: {type: integer, minimum: 1, maximum: 3}
+        failures_truncated: {type: boolean}
     TicketSummary:
       type: object
       required:

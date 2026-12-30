@@ -48,12 +48,16 @@ def change_status(request, ticket_id):
         "operation_id": str(header.validated_data["key"]), **form.validated_data,
     }
     with FrappeClient() as client:
-        scoped_ticket(client, request.user, ticket_id, ["name"], known_status=False)
         extra = {}
         if command["status"] == "Resolved":
             from incidents.ticket_priority import FIELDS, evaluate
             snapshot = scoped_ticket(client, request.user, ticket_id, FIELDS, known_status=False)
-            extra = {"expected_modified": snapshot["modified"], "final_priority": json.dumps(evaluate(snapshot, timezone.now())[1])}
+            extra = {
+                "expected_modified": snapshot["modified"],
+                "final_priority": json.dumps(evaluate({**snapshot, "status": "Resolved"}, timezone.now())[1]),
+            }
+        else:
+            scoped_ticket(client, request.user, ticket_id, ["name"], known_status=False)
         try:
             result = client.transition_ticket({**command, **extra})
         except FrappeUnavailable as error:

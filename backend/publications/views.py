@@ -12,7 +12,7 @@ from accounts.permissions import can_read_all, group_names
 from core.frappe_client import FrappeClient
 from incidents.views import operation, run_command, validated
 from tickets.views import timestamp
-from tickets.serializers import StrictSerializer, TextInput
+from tickets.serializers import SingleLineText, StrictSerializer, TextInput
 
 KINDS = ("Notice", "Report")
 TYPES = ("Announcement", "Outage", "Maintenance", "Investigation update", "Restoration update", "Urgent alert")
@@ -32,7 +32,7 @@ class ReportFields(StrictSerializer):
 
 class Content(StrictSerializer):
     kind = serializers.ChoiceField(choices=KINDS)
-    headline = TextInput(max_length=140)
+    headline = SingleLineText(max_length=140)
     body = TextInput(max_length=5000)
     audience = serializers.ChoiceField(choices=("All", "Students", "Staff", "Department"))
     department = TextInput(max_length=80, default="", allow_blank=True)
@@ -50,6 +50,8 @@ class Content(StrictSerializer):
             values["department"] = ""
         if values["kind"] == "Report" and not (values.get("incident") and values.get("report_fields")):
             raise ValidationError({"incident": "Select a resolved incident and complete the reviewed report."})
+        if values["kind"] == "Notice" and values.get("report_fields"):
+            raise ValidationError({"report_fields": "Notices cannot include report fields."})
         if values.get("expires_at"):
             values["expires_at"] = values["expires_at"].astimezone(dt_timezone.utc).isoformat(timespec="microseconds")
         return values
@@ -66,10 +68,11 @@ class Change(StrictSerializer):
 def safe_row(row, editor):
     data = {key: row[key] for key in ("kind", "headline", "body", "notice_type", "published_at", "pinned", "expires_at")}
     data["id"] = row["name"]
-    fields = json.loads(row["report_fields"] or "{}")
     data["updated_at"] = timestamp(row["modified"])
-    data["report_fields"] = {key:fields[key] for key in ("service","area","unique_reporters","restored_at","verified_start",
-                             "root_cause","resolution_actions","preventive_steps") if key in fields}
+    if row["kind"] == "Report":
+        fields = json.loads(row["report_fields"] or "{}")
+        data["report_fields"] = {key: fields[key] for key in ("service", "area", "unique_reporters", "restored_at",
+                                 "verified_start", "root_cause", "resolution_actions", "preventive_steps") if key in fields}
     if editor:
         data.update({key: row[key] for key in ("state", "audience", "department", "revision", "incident")})
     return data

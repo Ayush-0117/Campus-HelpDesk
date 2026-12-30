@@ -1,5 +1,6 @@
 """Transactional ticket lifecycle. Web requests supply the transaction boundary."""
 from html import escape, unescape
+import json
 import re
 from uuid import UUID
 
@@ -22,8 +23,13 @@ CREATE_FIELDS = {
 }
 
 
+def integration_user():
+    configured = (frappe.conf.get("campus_api_user") or "").strip()
+    return configured or "campus-api@example.com"
+
+
 def require_integration_user():
-    if frappe.session.user != "campus-api@example.com" or "Agent" not in frappe.get_roles():
+    if frappe.session.user != integration_user() or "Agent" not in frappe.get_roles():
         frappe.throw("Campus integration credentials are required.", frappe.PermissionError)
 
 
@@ -81,6 +87,8 @@ def create_ticket(payload):
         frappe.throw("Invalid Campus ticket payload.")
     if parent_id := payload.get("custom_campus_follow_up_of"):
         parent = load_ticket(parent_id, for_update=True)
+        if parent.get(OWNER) != payload.get(OWNER):
+            return {"error": "NOT_FOUND"}
         if parent.status != "Resolved" or not history_matches(parent, read_events(parent.name, for_update=True)):
             return {"error": "HISTORY_MISMATCH"}
     ticket = frappe.get_doc({"doctype": TICKET, **payload, "status": "Open", REVISION: 1}).insert()
@@ -165,6 +173,12 @@ def apply_transition(ticket_id, actor_uuid, operation_id, status, expected_revis
     if status_category != ("Resolved" if status == "Resolved" else "Open"):
         frappe.throw("Unexpected Helpdesk status configuration.")
     if status == "Resolved" and final_priority:
+        try:
+            parsed_priority = json.loads(final_priority)
+        except (TypeError, ValueError):
+            frappe.throw("Invalid final priority snapshot.")
+        if not isinstance(parsed_priority, dict):
+            frappe.throw("Invalid final priority snapshot.")
         ticket.custom_campus_priority = final_priority
     ticket.status = status
     ticket.status_category = status_category

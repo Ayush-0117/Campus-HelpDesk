@@ -6,8 +6,9 @@ from tempfile import NamedTemporaryFile
 
 import frappe
 from frappe.core.doctype.user.user import generate_keys
+from frappe.installer import update_site_config
 
-USER = "campus-api@example.com"
+USER = os.environ.get("CAMPUS_API_USER", "campus-api@example.com").strip() or "campus-api@example.com"
 SITE = "campus.localhost"
 
 
@@ -68,6 +69,8 @@ def provision():
         raise ValueError("Private credentials changed. Review before replacing them.")
     # Commit the account first. A retry can reread its key if file creation fails.
     frappe.db.commit()
+    if frappe.conf.get("campus_api_user") != USER:
+        update_site_config("campus_api_user", USER)
     if saved_credentials is None:
         save_private(target, credentials)
     if handoff := os.environ.get("CAMPUS_FRAPPE_HANDOFF"):

@@ -18,7 +18,13 @@ def configure():
         "options": TICKET, "permlevel": 8, "hidden": 1, "no_copy": 1, "set_only_once": 1,
     }] + [{
         "fieldname": name, "fieldtype": "Long Text", "label": label, "permlevel": 8, "hidden": 1, "no_copy": 1,
-    } for name, label in [("custom_campus_review_state", "Campus review state"), ("custom_campus_triage", "Campus triage"), ("custom_campus_priority", "Campus priority")]]}, update=False)
+    } for name, label in [("custom_campus_review_state", "Campus review state"), ("custom_campus_triage", "Campus triage"), ("custom_campus_priority", "Campus priority")]],
+        "File": [{
+            "fieldname": "custom_campus_original_sha256", "fieldtype": "Data",
+            "label": "Campus Original SHA-256", "length": 64, "read_only": 1,
+            "hidden": 1, "no_copy": 1, "permlevel": 8,
+        }],
+    }, update=False)
     for fields, name in [
         (["ticket", "sequence"], "campus_ticket_event_sequence"),
         (["ticket", "operation_id"], "campus_ticket_event_operation"),

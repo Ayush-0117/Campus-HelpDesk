@@ -199,7 +199,7 @@ def update_incident(data, actor, action):
                 updates["override_data"] = None
         if "override" in changes:
             details["override"] = {"from": json.loads(incident.override_data or "null"), "to": changes["override"]}
-            updates["override_data"] = encode(changes["override"])
+            updates["override_data"] = None if changes["override"] is None else encode(changes["override"])
     incident.update(updates)
     incident.save(ignore_permissions=True)
     return {"id": incident.name, "revision": incident.revision}, details
@@ -235,7 +235,8 @@ def classify_ticket(data, actor):
 def incident_command(actor_uuid, operation_id, digest, action, data):
     require_integration_user()
     actor = uuid_text(actor_uuid)
-    key = audit_id(actor, uuid_text(operation_id))
+    operation = uuid_text(operation_id)
+    key = audit_id(actor, operation)
     prior = read_audit(key, digest)
     if prior:
         return prior
@@ -248,6 +249,7 @@ def incident_command(actor_uuid, operation_id, digest, action, data):
         frappe.db.rollback(save_point="campus_incident_operation")
         return read_audit(key, digest, for_update=True)
 
+    enqueue_batch_id = None
     if action == "create":
         result, details = create_incident(data, actor)
     elif action in ("link", "unlink", "update", "refresh"):
@@ -259,7 +261,15 @@ def incident_command(actor_uuid, operation_id, digest, action, data):
         result, details = write(data, actor)
     elif action in ("start", "resolve"):
         from .batches import begin
-        result, details = begin(data, actor, action)
+        result, details, enqueue_batch_id = begin(data, actor, action)
+    elif action == "retry_batch_item":
+        from .batches import retry_item
+        result, details, enqueue_batch_id = retry_item(data)
+        details["operation_id"] = operation
+    elif action == "abort_batch":
+        from .batches import abort_batch
+        result, details = abort_batch(data)
+        details["operation_id"] = operation
     elif action == "ticket_priority":
         ticket = load_ticket(data["ticket_id"], for_update=True)
         if (ticket.custom_campus_revision != data["expected_revision"] or str(ticket.modified) != data["modified"]
@@ -287,4 +297,7 @@ def incident_command(actor_uuid, operation_id, digest, action, data):
         frappe.db.rollback(save_point="campus_incident_operation")
         return result
     frappe.db.set_value(AUDIT, audit.name, {"result": encode(result), "details": encode(details)})
+    if enqueue_batch_id:
+        from .batches import enqueue_after_commit
+        enqueue_after_commit(enqueue_batch_id)
     return result

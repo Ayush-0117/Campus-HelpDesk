@@ -1,4 +1,5 @@
 """Private publication commands and a reader query that applies audience before paging."""
+from datetime import datetime, timezone
 import json
 
 import frappe
@@ -11,11 +12,21 @@ PUBLIC = ["name", "kind", "headline", "body", "notice_type", "published_at", "pi
 EDITOR = PUBLIC + ["audience", "department", "state", "incident", "revision"]
 
 
+def canonical_utc(value):
+    if not isinstance(value, str) or not value.strip():
+        frappe.throw("Expected an ISO-8601 UTC timestamp.")
+    parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        frappe.throw("Timestamp must include a timezone offset.")
+    return parsed.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
 @frappe.whitelist(methods=["POST"])
 def browse(kind, audiences, department, now, editor=False, all_audiences=False, publication_id=None, start=0, limit=20):
     require_integration_user()
     if kind not in ("Notice", "Report") or not 0 <= int(start) or not 1 <= int(limit) <= 101:
         frappe.throw("Invalid publication query.")
+    now = canonical_utc(now)
     doc = frappe.qb.DocType(PUB)
     query = frappe.qb.from_(doc).select(*(doc[field] for field in (EDITOR if editor else PUBLIC))).where(doc.kind == kind)
     if publication_id:
@@ -41,7 +52,9 @@ def write(data, actor):
         if not frappe.db.exists(PUB, data["id"]):
             return {"error": "NOT_FOUND"}, {}
         doc = frappe.get_doc(PUB, data["id"], for_update=True)
-        if doc.revision != data["expected_revision"] or doc.state == "Archived":
+        if doc.state == "Archived":
+            return {"error": "INVALID_STATE"}, {}
+        if doc.revision != data["expected_revision"]:
             return {"error": "STALE_REVISION"}, {}
     else:
         doc = frappe.get_doc(doctype=PUB, kind=values["kind"], author_uuid=actor, revision=0, state="Draft")
@@ -60,19 +73,23 @@ def write(data, actor):
                 return {"error": "INCIDENT_LOCKED"}, {}
         elif doc.kind == "Report":
             return {"error": "REVIEW_CHANGED"}, {}
-        fields = values.get("report_fields", {}).copy()
+        if doc.kind == "Notice" and values.get("report_fields"):
+            frappe.throw("Notices cannot include report fields.")
+        fields = values.get("report_fields", {}).copy() if doc.kind == "Report" else {}
         if doc.kind == "Report":
             fields.update(service=incident.service, area=incident.location or "Unknown",
                           unique_reporters=len({t[OWNER] for t in read_members(incident.name) if t.get(OWNER)}),
                           restored_at=incident.restored_at or "Unknown")
-        for field in ("headline", "body", "audience", "department", "incident", "pinned", "notice_type", "expires_at"):
+        expires_at = canonical_utc(values["expires_at"]) if values.get("expires_at") else None
+        for field in ("headline", "body", "audience", "department", "incident", "pinned", "notice_type"):
             doc.set(field, values.get(field))
+        doc.set("expires_at", expires_at)
         doc.report_fields = json.dumps(fields)
         if action == "publish":
             doc.state = "Published"
             doc.publisher_uuid = actor
             if not doc.published_at:
-                doc.published_at = data["now"]
+                doc.published_at = canonical_utc(data["now"])
     doc.revision += 1
     doc.save(ignore_permissions=True)
     return {"id": doc.name, "state": doc.state, "revision": doc.revision}, {

@@ -19,31 +19,36 @@ class TextInput(serializers.CharField):
         return super().to_internal_value(data)
 
 
+class SingleLineText(TextInput):
+    def to_internal_value(self, data):
+        if isinstance(data, str) and any(char in data for char in ("\r", "\n")):
+            raise serializers.ValidationError("Enter this value on one line.")
+        return super().to_internal_value(data)
+
+
 class NewTicket(StrictSerializer):
-    title = TextInput(max_length=140)
+    title = SingleLineText(max_length=140)
     description = TextInput(max_length=5000)
     category = serializers.ChoiceField(choices=CATEGORIES)
-    other_category = TextInput(max_length=100, allow_blank=True, default="")
+    other_category = SingleLineText(max_length=100, allow_blank=True, default="")
     subcategory = TextInput(max_length=100, allow_blank=True, default="")
-    location = TextInput(max_length=140, allow_blank=True, default="")
+    location = SingleLineText(max_length=140, allow_blank=True, default="")
     follow_up_of = serializers.RegexField(r"^[A-Za-z0-9_-]{1,140}$", required=False)
     requester_email = serializers.EmailField(max_length=254)
 
     def validate(self, data):
-        account_email = self.context["user"].email
-        if data["requester_email"].lower() != account_email:
+        account_email = self.context["user"].email.strip().lower()
+        if data["requester_email"].strip().lower() != account_email:
             raise serializers.ValidationError({"requester_email": "Use your signed-in account email."})
-        data["requester_email"] = account_email
+        data["requester_email"] = self.context["user"].email
         other_category = data["other_category"]
         if data["category"] == "Other":
-            if not other_category or any(char in other_category for char in ("\r", "\n")):
+            if not other_category:
                 raise serializers.ValidationError({"other_category": "Enter a category name on one line."})
         elif other_category:
             raise serializers.ValidationError({"other_category": "Choose Other to enter a category name."})
         if data["subcategory"] and data["subcategory"] not in CATEGORIES[data["category"]]:
             raise serializers.ValidationError({"subcategory": "Choose a subtype for the selected category."})
-        if any(char in data["title"] for char in ("\r", "\n")):
-            raise serializers.ValidationError({"title": "Enter a title on one line."})
         return data
 
 
