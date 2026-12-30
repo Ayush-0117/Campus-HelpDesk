@@ -902,7 +902,7 @@ Run on `CAMPUS_RUNTIME=runtime-fix-verify`:
 - [x] **P0-03** Add 6 missing env vars to `.env.example`
 - [x] **P0-04** Fix `README.md:171` `docker compose` & `--no-deps` note; structure `AI_USAGE.md` with 2 concise top examples (preserve all history verbatim)
 - [x] **P0-05** Back up the existing demo, seed a separate clean demo site, and keep tests on the disposable runtime
-- [ ] **P0-06** Commit & push the reviewed baseline to `origin/main` (after approval)
+- [x] **P0-06** Commit & push the reviewed baseline to `origin/main` and verify the clean clone
 - [ ] **P1-01** §14-compliant batch recovery (`retry-item` with `history_matches` + `abort` back to `In Progress`, never `Resolved` with failed members), traceback logging, reconcile lock, paginated failures, `after_commit` order, `override_data` `NULL`, default `"0"`
 - [ ] **P1-02** Enforce `parent.owner == payload.owner` on `follow_up_of` (Django + Frappe)
 - [ ] **P1-03** Make `"campus-api@example.com"` configurable via site config (`campus_api_user`)
