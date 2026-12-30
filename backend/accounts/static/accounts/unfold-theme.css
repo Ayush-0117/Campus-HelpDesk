@@ -1,0 +1,32 @@
+body { background: var(--campus-bg); color: var(--campus-ink); }
+:focus-visible { outline: 2px solid var(--campus-blue); outline-offset: 3px; }
+.admin-role { color: var(--tone-text); background: var(--tone-bg); border-radius: 100px; padding: 2px 8px; }
+#id_is_active:not(:checked) { outline: 1px solid var(--campus-red); outline-offset: 2px; }
+
+.campus-admin-footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 1140px;
+  padding: 12px 0;
+  border-top: 1px solid var(--campus-border);
+}
+.campus-admin-identity { min-width: 0; overflow-wrap: anywhere; }
+.campus-admin-identity span { display: block; color: var(--campus-muted); }
+.campus-admin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.campus-admin-actions a,
+.campus-admin-actions button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.campus-admin-actions a { text-decoration: underline; text-underline-offset: 3px; }
+.campus-admin-actions button {
+  padding: 0 12px;
+  border: 1px solid var(--campus-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.campus-admin-actions button:hover { background: var(--campus-hover); }

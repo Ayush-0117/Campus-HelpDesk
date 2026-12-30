@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import { api, message } from "./api.js";
+import { newRequestId } from "./requestId.js";
 
 export const services = { ordinary: "Ordinary application", shared_lab: "Shared lab",
   campus_identity: "Campus identity", live_exam: "Live exam system" };
@@ -18,7 +19,7 @@ export function useIncidentMutation() {
     if (pending.current) return;
     const signature = JSON.stringify([method, url, data]);
     if (attempt.current?.signature !== signature) {
-      attempt.current = { signature, key: crypto.randomUUID() };
+      attempt.current = { signature, key: newRequestId() };
     }
     pending.current = true;
     setBusy(true);

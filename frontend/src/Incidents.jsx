@@ -2,8 +2,10 @@ import { useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 
 import { BatchWork } from "./BatchWork.jsx";
+import { Badge } from "./Badge.jsx";
 import { Choice } from "./TicketReview.jsx";
-import { RequestState, useApi } from "./Tickets.jsx";
+import { useApi } from "./requests.js";
+import { RequestState } from "./RequestState.jsx";
 import { priorityBands, services, severities, urgencies, useIncidentMutation } from "./incidentForms.js";
 
 const priorityLabels = { severity: "Severity", criticality: "Criticality", impact: "Reporter impact", urgency: "Urgency", age: "Age" };
@@ -22,7 +24,7 @@ export function Incidents() {
     <header className="flex flex-wrap items-start justify-between gap-4">
       <h1>Incidents</h1>
       <label>State<select value={filters.get("state") || ""} onChange={(event) => filter("state", event.target.value)}>
-        <option value="">All states</option>{["Open", "In Progress", "Resolving", "Resolved"].map((state) => <option key={state}>{state}</option>)}</select></label>
+        <option value="">All states</option>{["Active", "Open", "In Progress", "Resolving", "Resolved"].map((state) => <option key={state}>{state}</option>)}</select></label>
       <label>Owner<select value={filters.get("owner") || ""} onChange={(event) => filter("owner", event.target.value)}>
         <option value="">All agents</option>{agents.result?.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>
       <label>Priority<select value={filters.get("priority") || ""} onChange={(event) => filter("priority", event.target.value)}>
@@ -37,9 +39,9 @@ export function Incidents() {
           <Link className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 hover:bg-neutral-50"
             to={`/support/incidents/${item.id}`}>
             <span><strong className="block">{item.title}</strong>
-              <span className="text-sm text-neutral-600">{item.state} · {item.priority.reporter_count} reporters</span>
+              <span className="mt-1 flex flex-wrap items-center gap-2 text-sm text-neutral-600"><Badge value={item.state} /> {item.priority.reporter_count} reporters</span>
             </span>
-            <span className="status">{item.priority.effective_band} · {item.priority.score.toFixed(1)}</span>
+            <Badge value={item.priority.effective_band}>{item.priority.effective_band} · {item.priority.score.toFixed(1)}</Badge>
           </Link>
         </li>)}
       </ul> : <p className="mt-5">No incidents match these filters.</p>}
@@ -63,7 +65,7 @@ function Priority({ incident, refresh }) {
   }
   return <section className="mt-6 rounded-xl border border-neutral-200 p-5">
     <h2 className="text-lg font-semibold">Priority breakdown</h2>
-    <p className="mt-2"><strong>{priority.effective_band}</strong> · {priority.score.toFixed(1)} / 100 · {priority.reporter_count} distinct reporters</p>
+    <p className="mt-2"><Badge value={priority.effective_band} /> · {priority.score.toFixed(1)} / 100 · {priority.reporter_count} distinct reporters</p>
     <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
       {Object.entries(priority.components).map(([name, item]) => <div key={name}>
         <dt>{priorityLabels[name]}</dt><dd>{item.points.toFixed(1)} pts</dd>
@@ -142,7 +144,7 @@ function Membership({ incident, selected, evidence, refresh }) {
       {incident.tickets.map((ticket) => <li key={ticket.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
         <Link className="break-words underline underline-offset-4" to={`/tickets/${ticket.id}`}>{ticket.title}</Link>
         <div className="flex items-center gap-3">
-          <span className="status">{ticket.status}</span>
+          <Badge value={ticket.status} />
           {canLink && <button type="button" className="secondary" aria-label={`Unlink ticket ${ticket.id}`}
             onClick={() => setUnlink(unlink === ticket.id ? "" : ticket.id)}>Unlink</button>}
         </div>
@@ -173,7 +175,7 @@ export function IncidentDetail() {
   return <>
     <Link className="underline underline-offset-4" to="/support/incidents">Back to incidents</Link>
     <h1 className="mt-4 break-words">{incident.title}</h1>
-    <p className="mt-2 text-sm text-neutral-600">{incident.state} · {incident.category}</p>
+    <p className="mt-2 text-sm text-neutral-600"><Badge value={incident.state} /> · {incident.category}</p>
     <p className="mt-3 whitespace-pre-wrap break-words">{incident.description}</p>
     <Priority key={`priority-${incident.revision}`} incident={incident} refresh={request.retry} />
     <div className="mt-4 flex gap-3">

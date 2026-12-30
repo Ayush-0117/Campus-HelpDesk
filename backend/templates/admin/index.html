@@ -1,0 +1,50 @@
+{% extends 'admin/campus_layout.html' %}
+{% load static %}
+
+{% block title %}Overview | Campus Helpdesk{% endblock %}
+
+{% block campus_content %}
+    {% if show_operations %}
+      <section id="campus-operations" aria-labelledby="operations-heading" data-endpoint="/admin/api/support/dashboard/">
+        <div class="overview-heading">
+          <div><h1 id="operations-heading">Overview</h1><p class="overview-subtitle">Campus IT operations at a glance</p></div>
+          <button type="button" id="overview-refresh">Refresh</button>
+        </div>
+        <div class="overview-grid">
+          <a class="overview-card" href="/admin/support/tickets?state=Open"><span class="metric-label">Open tickets<span class="material-symbols-outlined" aria-hidden="true">confirmation_number</span></span><strong data-count="open_tickets">—</strong></a>
+          <a class="overview-card" href="/admin/support/tickets?state=In+Progress" data-tone="info"><span class="metric-label">In progress<span class="material-symbols-outlined" aria-hidden="true">schedule</span></span><strong data-count="in_progress">—</strong></a>
+          <a class="overview-card" href="/admin/support/incidents?state=Active&amp;priority=Urgent" data-tone="urgent"><span class="metric-label">Urgent incidents<span class="material-symbols-outlined" aria-hidden="true">error_outline</span></span><strong data-count="urgent_incidents">—</strong></a>
+          <div class="overview-card" data-tone="progress"><span class="metric-label">Resolved today (IST)<span class="material-symbols-outlined" aria-hidden="true">check_circle</span></span><strong data-count="resolved_today">—</strong></div>
+        </div>
+        <h2 class="queue-heading">Recent incidents</h2>
+        <p id="overview-status" role="status">Loading live counts and incidents…</p>
+        <ul id="recent-incidents" aria-label="Recent incidents"></ul>
+        <section class="activity-section" aria-labelledby="activity-heading">
+          <h2 id="activity-heading" class="queue-heading">Resolution activity</h2>
+          <ul id="resolution-activity" class="activity-chart" aria-label="Reported and resolved tickets over seven days (IST)"></ul>
+          <p class="chart-legend"><span>Reported</span><span>Resolved</span></p>
+        </section>
+      </section>
+      <script src="{% static 'accounts/overview.js' %}" defer></script>
+    {% endif %}
+    <section aria-labelledby="accounts-heading" class="overview-accounts">
+      <h2 id="accounts-heading">Accounts and permissions</h2>
+      <div class="overview-grid">
+        {% for app in app_list %}
+          {% if app.app_label == 'accounts' %}
+            {% for model in app.models %}
+              {% if model.object_name == 'User' and model.admin_url %}
+                <a class="overview-card" href="{{ model.admin_url }}" data-tone="admin">Manage accounts</a>
+              {% elif model.object_name == 'CampusEnrollment' and model.admin_url %}
+                <a class="overview-card" href="{{ model.admin_url }}">Campus roster</a>
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+        {% endfor %}
+      </div>
+      <details class="overview-tools">
+        <summary>All administration tools</summary>
+        {% include 'admin/app_list.html' with app_list=app_list show_changelinks=True %}
+      </details>
+    </section>
+{% endblock %}

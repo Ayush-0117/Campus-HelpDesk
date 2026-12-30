@@ -1,0 +1,10 @@
+{% extends 'admin/login.html' %}
+{% load static %}
+{% block bodyclass %}{{ block.super }} campus-admin-login{% endblock %}
+{% block extrastyle %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'accounts/admin-login.css' %}">
+{% endblock %}
+{% block login_before %}
+  <input type="hidden" name="next" value="{{ next }}" form="login-form">
+{% endblock %}

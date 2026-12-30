@@ -150,6 +150,20 @@ def create_ticket(request):
 
 
 @api_view(["GET"])
+def submissions(request):
+    header = SubmissionHeader(data={"key": request.headers.get("Idempotency-Key", "")})
+    if not header.is_valid():
+        raise ValidationError({"idempotency_key": "Supply an Idempotency-Key UUID."})
+    owner = str(request.user.uuid)
+    key = f"{owner}:{header.validated_data['key']}"
+    with FrappeClient() as client:
+        rows = client.list_tickets([[OWNER, "=", owner], [SUBMISSION, "=", key]], ["name"])
+    if not rows:
+        raise NotFound()
+    return Response({"id": str(rows[0]["name"])})
+
+
+@api_view(["GET"])
 def categories(request):
     with FrappeClient() as client:
         active = set(client.ticket_types(CATEGORIES))

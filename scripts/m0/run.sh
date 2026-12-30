@@ -23,6 +23,7 @@ if (($#)); then
 fi
 mkdir -p "$runtime"/bench/{sites,logs,config}
 cd "$runtime"
+export FRAPPE_BENCH_ROOT="$PWD/bench"
 exec 9>run.lock
 flock -n 9 || { echo 'Another M0 run is using this runtime.' >&2; exit 1; }
 python - <<'PY'
@@ -68,6 +69,14 @@ db_client=(mariadb --defaults-file="$PWD/native.cnf" --host=127.0.0.1 --port=133
 extra=()
 if [[ -f init.sql ]]; then extra+=(--init-file="$PWD/init.sql"); fi
 pids=()
+check_services() {
+    for pid in "${pids[@]}"; do
+        kill -0 "$pid" 2>/dev/null || {
+            echo "A native service exited. Inspect logs in $base/$runtime." >&2
+            return 1
+        }
+    done
+}
 cleanup() {
     # Drain the worker before stopping its Redis and database connections.
     for ((i=${#pids[@]}-1; i>=0; i--)); do
@@ -90,7 +99,7 @@ for i in {1..30}; do
     kill -0 "${pids[@]}"
     sleep 1
 done
-kill -0 "${pids[@]}"
+check_services
 redis-cli -p 16379 ping | grep -x PONG
 "${db_client[@]}" -e 'select 1' 2>client.log
 if [[ -f init.sql ]]; then rm init.sql; fi
@@ -137,7 +146,7 @@ for i in {1..25}; do
 done
 if [[ $ready != 1 ]]; then echo "Frappe ping failed" >&2; exit 1; fi
 echo "campus.localhost ping returned pong"
-kill -0 "${pids[@]}"
+check_services
 python - <<'PY'
 import time
 
@@ -170,7 +179,7 @@ cfg = dict(line.split("=", 1) for line in Path("campus.localhost/private/m0.env"
 for attempt in range(2):
     run(cfg["FRAPPE_API_KEY"] + ":" + cfg["FRAPPE_API_SECRET"])
 PY
-kill -0 "${pids[@]}"
+check_services
 if (($#)); then
     "$@" &
     pids+=($!)

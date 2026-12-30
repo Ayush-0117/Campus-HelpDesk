@@ -1,0 +1,36 @@
+# Use a separate Compose project and local staging certificate, with fictional data.
+services:
+  web:
+    command: [bash, -ec, "cd frappe-bench/sites && exec ../env/bin/gunicorn --bind 0.0.0.0:8000 --workers 2 --timeout 60 frappe.app:application"]
+  django:
+    profiles: !override [staging]
+    build:
+      target: staging
+    environment:
+      DJANGO_HTTPS: "1"
+      DJANGO_TRUST_PROXY: "1"
+      DJANGO_ROSTER_SIGNUP: "0"
+      DJANGO_ALLOWED_HOSTS: ${CAMPUS_STAGING_HOST:-localhost}
+      DJANGO_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-31536000}
+      CAMPUS_RATE_CACHE: redis://redis:6379/3
+    volumes: !override [frappe-integration:/var/lib/campus-frappe:ro]
+    command: [sh, -ec, 'export FRAPPE_TIME_ZONE="$${FRAPPE_TIME_ZONE:-$$(cat /var/lib/campus-frappe/timezone)}"; exec python -m gunicorn --bind 0.0.0.0:8081 --workers 2 --timeout 30 config.wsgi:application']
+    healthcheck:
+      test: [CMD, python, manage.py, campus_readiness]
+      timeout: 12s
+  edge:
+    profiles: [staging]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: edge
+    environment:
+      CAMPUS_STAGING_HOST: ${CAMPUS_STAGING_HOST:-localhost}
+    ports: ["127.0.0.1:8443:8443"]
+    volumes:
+      - ${CAMPUS_TLS_DIR:-./private/staging-tls}:/run/campus-tls:ro
+    depends_on:
+      django:
+        condition: service_healthy
+  frontend:
+    profiles: !override [demo-only]

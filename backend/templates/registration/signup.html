@@ -1,0 +1,19 @@
+{% extends 'registration/base.html' %}
+{% block title %}Create an account{% endblock %}
+{% block main %}
+  <h1>Create a campus account</h1>
+  <p class="help">Use the Student or Staff ID and email recorded by your college.</p>
+  <form method="post">
+    {% csrf_token %}
+    <div role="alert">{{ form.non_field_errors }}</div>
+    {% for field in form.visible_fields %}
+      <div class="field">
+        {{ field.label_tag }}
+        {% if field.help_text %}<p class="help" id="{{ field.id_for_label }}_helptext">{{ field.help_text }}</p>{% endif %}
+        {{ field }}{{ field.errors }}
+      </div>
+    {% endfor %}
+    <button type="submit">Create account</button>
+  </form>
+  <p class="footer"><a href="{% url 'login' %}">Back to sign in</a></p>
+{% endblock %}

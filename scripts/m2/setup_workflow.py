@@ -9,8 +9,11 @@ from campus_ops.install import configure
 
 
 apps = Path("apps.txt")
-if "campus_ops" not in apps.read_text().splitlines():
+app_list = apps.read_text()
+if "campus_ops" not in app_list.splitlines():
     with apps.open("a") as output:
+        if app_list and not app_list.endswith("\n"):
+            output.write("\n")
         output.write("campus_ops\n")
 
 frappe.init(site="campus.localhost")

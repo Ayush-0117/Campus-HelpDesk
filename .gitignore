@@ -17,3 +17,7 @@ Campus_Helpdesk_Codex_*.zip
 
 # Original upload is preserved locally; the canonical addendum lives in docs.
 /CODEX_PROJECT_UPDATE.md
+
+backend/collected-static/
+.vscode/
+/.github/modernize/

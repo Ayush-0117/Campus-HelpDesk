@@ -1,24 +1,34 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { useState } from "react";
-import { RequestState, useApi } from "./Tickets.jsx";
+import { useApi } from "./requests.js";
+import { RequestState } from "./RequestState.jsx";
 import { api, message } from "./api.js";
+import { SearchField } from "./SearchField.jsx";
+import { Badge } from "./Badge.jsx";
 import { priorityBands } from "./incidentForms.js";
+
+const metrics = [
+  ["open_tickets", "Open tickets", undefined, "/support/tickets?state=Open"],
+  ["in_progress", "In progress", "info", "/support/tickets?state=In+Progress"],
+  ["urgent_incidents", "Urgent incidents", "urgent", "/support/incidents?state=Active&priority=Urgent"],
+  ["resolved_today", "Resolved today (IST)", "progress"],
+];
 
 export function Dashboard({ tickets = false }) {
   const [params, setParams] = useSearchParams();
   const query = params.toString();
   const queue = useApi(tickets ? "support/tickets/" : "support/queue/", query);
-  const summary = useApi("support/dashboard/");
+  const summary = useApi(tickets ? null : "support/dashboard/");
   const catalog = useApi("categories/");
   const agents = useApi("support/agents/");
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const page = Number(params.get("page") || 1);
-  function change(key, value) {
+  function change(key, value, replace = false) {
     const next = new URLSearchParams(params);
     if (key !== "page") next.delete("page");
     if (value) next.set(key, value); else next.delete(key);
-    setParams(next);
+    setParams(next, { replace });
   }
   async function refresh() {
     setRefreshing(true); setError("");
@@ -34,17 +44,23 @@ export function Dashboard({ tickets = false }) {
   return <>
     <h1>{tickets ? "Support tickets" : "Support dashboard"}</h1>
     {!tickets && (!counts ? <RequestState {...summary} loading="Loading service counts…" /> : <>
-      <dl className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {Object.entries({ open_tickets:"Open tickets", incidents:"Active incidents", pending_reviews:"Pending reviews",
-          resolved_today:"Resolved today · IST" }).map(([key,label]) => <div className="rounded-xl border p-4" key={key}>
-          <dt>{label}</dt><dd className="text-2xl">{counts[key]}</dd></div>)}
-      </dl>
-      <p className="mt-2 text-sm">Awaiting match evaluation: {counts.scoring_pending} · Checked {new Date(counts.as_of).toLocaleTimeString()}</p>
-      {counts.failed_batches > 0 && <p className="feedback">Batches needing attention: {counts.failed_batches}</p>}
+      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {metrics.map(([key, label, tone, to]) => {
+          const content = <>
+            <span className="block text-sm font-semibold">{label}</span>
+            <strong className="text-2xl tabular-nums">{counts[key] ?? "—"}</strong>
+          </>;
+          return to
+            ? <Link className="metric" data-tone={tone} key={key} to={to}>{content}</Link>
+            : <div className="metric" data-tone={tone} key={key}>{content}</div>;
+        })}
+      </div>
+      <p className="mt-3 text-sm text-neutral-600"><Link className="underline" to="/support/review">Pending reviews: {counts.pending_reviews}</Link> · Awaiting match evaluation: {counts.scoring_pending} · Checked {new Date(counts.as_of).toLocaleTimeString()}</p>
+      {counts.failed_batches > 0 && <p className="feedback mt-3" data-tone="urgent"><Link to="/support/incidents">Batches needing attention: {counts.failed_batches}</Link></p>}
       <h2 className="mt-6 text-xl font-semibold">Priority work queue</h2>
     </>)}
     <div className="mt-4 flex flex-wrap items-end gap-3">
-      <label>Search<input type="search" value={params.get("q") || ""} onChange={(e) => change("q",e.target.value)} /></label>
+      <SearchField label="Search" value={params.get("q") || ""} onSearch={(value) => change("q", value, true)} />
       {options.map(([key,label,values]) => <label key={key}>{label}
         <select value={params.get(key) || ""} onChange={(e) => change(key,e.target.value)}>
           <option value="">All</option>{values.map((v) => <option key={v}>{v}</option>)}</select></label>)}
@@ -55,14 +71,20 @@ export function Dashboard({ tickets = false }) {
           <option value="newest">Newest first</option><option value="priority">Priority</option></select></label></>}
       <button className="secondary" disabled={refreshing} onClick={refresh}>Refresh priority</button>
     </div>
-    {error && <p role="alert">{error}</p>}
+    {error && <p className="feedback mt-3" role="alert">{error}</p>}
     {!queue.result ? <RequestState {...queue} loading="Loading work queue…" /> : <>
       {!queue.result.items.length && <p className="mt-5">No work matches these filters.</p>}
       <ul className="mt-5 divide-y rounded-xl border">
-        {queue.result.items.map((row) => <li key={row.kind+row.id} className="p-4">
-          <Link state={{ back: (tickets ? "/support/tickets" : "/support") + "?" + query }}
-            className="font-semibold underline" to={row.kind === "incident" ? `/support/incidents/${row.id}` : `/tickets/${row.id}`}>{row.title}</Link>
-          <p>{row.kind} {row.id} · {row.state} · {row.priority || "Priority pending"} {row.raw_score?.toFixed(1)} · {row.category}</p>
+        {queue.result.items.map((row) => <li key={row.kind+row.id} className="workspace-row p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <Link state={{ back: (tickets ? "/support/tickets" : "/support") + "?" + query }}
+              className="min-w-0 break-words font-semibold underline" to={row.kind === "incident" ? `/support/incidents/${row.id}` : `/tickets/${row.id}`}>{row.title}</Link>
+            <div className="flex flex-wrap gap-2">
+              <Badge value={row.priority || "Priority pending"}>{row.priority && row.raw_score != null ? `${row.priority} · ${row.raw_score.toFixed(1)}` : undefined}</Badge>
+              <Badge value={row.state} />
+            </div>
+          </div>
+          <p className="mt-1 text-sm text-neutral-600">{row.kind === "incident" ? "Incident" : "Ticket"} {row.id} · {row.category}</p>
           <p className="text-sm">{row.tickets} ticket(s) · {row.reporters ?? "Unknown"} reporter(s) · {agents.result?.find((a) => a.id === row.assignee)?.name || (row.assignee ? "Previous assignee" : "Unassigned")}
             {tickets && row.requester && ` · ${row.requester}`} · Opened {new Date(row.opened).toLocaleString()}</p>
           <p className="text-sm">{row.evaluated_at ? `Evaluated ${new Date(row.evaluated_at).toLocaleString()}` : "Awaiting evaluation"}

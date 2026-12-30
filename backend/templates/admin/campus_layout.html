@@ -1,0 +1,28 @@
+{% extends 'admin/base_site.html' %}
+{% load static %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'accounts/overview.css' %}">
+{% endblock %}
+{% block bodyclass %}{{ block.super }} campus-admin-layout{% endblock %}
+{% block content_title %}{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+
+{% block content %}
+  <div class="campus-overview">
+    {% if show_operations %}
+      <nav class="overview-nav" aria-label="Helpdesk operations">
+        <a href="{% url 'admin:index' %}"{% if request.resolver_match.url_name == 'index' %} aria-current="page"{% endif %}><span class="material-symbols-outlined" aria-hidden="true">dashboard</span>Overview</a>
+        <a href="/admin/support/tickets"{% if admin_section == 'tickets' %} aria-current="page"{% endif %}><span class="material-symbols-outlined" aria-hidden="true">confirmation_number</span>Tickets</a>
+        <a href="/admin/support/review"{% if admin_section == 'review' %} aria-current="page"{% endif %}><span class="material-symbols-outlined" aria-hidden="true">layers</span>Duplicates</a>
+        <a href="/admin/support/incidents"{% if admin_section == 'incidents' %} aria-current="page"{% endif %}><span class="material-symbols-outlined" aria-hidden="true">error_outline</span>Incidents</a>
+        <a href="/admin/support/publications?kind=Notice"{% if admin_section == 'notice' %} aria-current="page"{% endif %}><span class="material-symbols-outlined" aria-hidden="true">campaign</span>Notices</a>
+        <a href="/admin/support/publications?kind=Report"{% if admin_section == 'report' %} aria-current="page"{% endif %}><span class="material-symbols-outlined" aria-hidden="true">description</span>Reports</a>
+      </nav>
+    {% endif %}
+    <div class="overview-main">
+      {% block campus_content %}{% endblock %}
+    </div>
+  </div>
+{% endblock %}

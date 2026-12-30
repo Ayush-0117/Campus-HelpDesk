@@ -5,6 +5,7 @@ import re
 
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import BasePermission
@@ -30,6 +31,11 @@ PAGE_SIZE = 75
 SNAPSHOT_LIMIT = 525
 REPORT_FIELDS = ["name", "subject", "description", "ticket_type", "status", "modified",
                  OWNER, INCIDENT, LOCATION, SUBCATEGORY, OTHER_CATEGORY, REVISION]
+
+
+class ReviewQueueQuery(serializers.Serializer):
+    page = serializers.IntegerField(min_value=1, max_value=10_000, default=1)
+    page_size = serializers.IntegerField(min_value=1, max_value=100, default=20)
 
 
 class SupportAccess(BasePermission):
@@ -218,11 +224,14 @@ def agents(request):
 @permission_classes([SupportAccess])
 def review_queue(request):
     filters = [[OWNER, "is", "set"], [INCIDENT, "is", "not set"], ["status", "in", list(ACTIVE)]]
+    query = validated(ReviewQueueQuery, request.query_params)
+    page, size = query["page"], query["page_size"]
     with FrappeClient() as client:
-        rows, truncated = pages(lambda start, limit: client.list_tickets(
-            filters, ["name", "subject", "ticket_type", "status"], start=start, limit=limit))
+        rows = client.list_tickets(filters, ["name", "subject", "ticket_type", "status"],
+                                   start=(page - 1) * size, limit=size + 1)
     return Response({"items": [{"id": row["name"], "title": row["subject"], "category": row["ticket_type"],
-                                "status": row["status"]} for row in rows], "truncated": truncated})
+                                "status": row["status"]} for row in rows[:size]],
+                     "page": page, "has_more": len(rows) > size, "truncated": len(rows) > size})
 
 
 @api_view(["GET", "POST"])
@@ -297,8 +306,9 @@ def incidents(request):
         if request.method == "GET":
             filters = validated(IncidentQuery, request.query_params)
             rows, truncated = pages(client.incidents)
+            states = ("Open", "In Progress", "Resolving") if filters.get("state") == "Active" else (filters.get("state"),)
             items = [public_incident(row, now) for row in rows
-                     if (not filters.get("state") or row["state"] == filters["state"])
+                     if (None in states or row["state"] in states)
                      and (not filters.get("owner") or row["assignee_uuid"] == str(filters["owner"]))]
             if filters.get("priority"):
                 items = [item for item in items if item["priority"]["effective_band"] == filters["priority"]]

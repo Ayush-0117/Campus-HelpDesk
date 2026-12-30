@@ -8,7 +8,7 @@ from uuid import uuid4
 from live_http import ROOT, login, send
 
 credentials = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve()
-assert credentials.parents[4].name == "runtime-m3-verify", "Use the disposable M3 site."
+assert credentials.parents[4].name in {"runtime-m3-verify", "runtime-fix-verify"}, "Use a disposable site for recovery."
 
 
 def bench(script, *args, expected=0):

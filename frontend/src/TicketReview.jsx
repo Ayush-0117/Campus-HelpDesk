@@ -1,26 +1,34 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
-import { RequestState, useApi } from "./Tickets.jsx";
+import { Badge } from "./Badge.jsx";
+import { useApi } from "./requests.js";
+import { RequestState } from "./RequestState.jsx";
 import { services, severities, urgencies, useIncidentMutation } from "./incidentForms.js";
 
 const labels = { text: "Text", category: "Category", subcategory: "Subtype", location: "Location", time: "Time" };
 const suggestions = { bulk_confirmation: "Strong suggestion", review: "Review", keep_separate: "Keep separate" };
 
 export function ReviewQueue() {
-  const queue = useApi("support/review/");
+  const [params, setParams] = useSearchParams();
+  const page = Number(params.get("page") || 1);
+  const queue = useApi("support/review/", new URLSearchParams({ page }).toString());
   if (!queue.result) return <><h1>Review queue</h1><RequestState {...queue} loading="Loading review queue…" /></>;
   return <>
     <h1>Review queue</h1>
-    {queue.result.truncated && <p className="feedback mt-4">Showing the first {queue.result.items.length} open reports.</p>}
     {queue.result.items.length ? <ul className="mt-5 divide-y divide-neutral-200 rounded-xl border border-neutral-200">
       {queue.result.items.map((item) => <li key={item.id}>
         <Link className="block px-4 py-3 hover:bg-neutral-50" to={`/support/review/${item.id}`}>
           <span className="block font-medium">{item.title}</span>
-          <span className="text-sm text-neutral-600">{item.category} · {item.status}</span>
+          <span className="mt-1 flex flex-wrap items-center gap-2 text-sm text-neutral-600">{item.category} <Badge value={item.status} /></span>
         </Link>
       </li>)}
-    </ul> : <p className="mt-5">No standalone reports need review.</p>}
+    </ul> : <p className="mt-5">No standalone reports on this page.</p>}
+    {(page > 1 || queue.result.has_more) && <nav aria-label="Review pages" className="mt-4 flex items-center gap-3">
+      <button type="button" className="secondary" disabled={page <= 1} onClick={() => setParams({ page: page - 1 })}>Previous</button>
+      <span>Page {page}</span>
+      <button type="button" className="secondary" disabled={!queue.result.has_more} onClick={() => setParams({ page: page + 1 })}>Next</button>
+    </nav>}
   </>;
 }
 
@@ -139,7 +147,7 @@ export function TicketReview() {
               <Link className="font-semibold underline underline-offset-4"
                 state={item.kind === "incident" ? { ticketId: id, evidence:matches.result.source_evidence } : undefined}
                 to={item.kind === "incident" ? `/support/incidents/${item.id}` : `/tickets/${item.id}`}>{item.title}</Link>
-              <span className="status">{item.score === null ? "Awaiting score"
+              <span className="status" data-tone={["bulk_confirmation", "review"].includes(item.band) ? "attention" : undefined}>{item.score === null ? "Awaiting score"
                 : `${item.score.toFixed(1)} / 100 · ${suggestions[item.band]}`}</span>
             </header>
             <p className="mt-2 text-sm text-neutral-600">{item.category} · {item.kind} {item.id}</p>

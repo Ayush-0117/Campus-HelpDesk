@@ -1,33 +1,14 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Sign in | Campus Helpdesk</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 24px; min-height: 100vh; display: grid; place-items: center; font: 16px/1.5 system-ui, sans-serif; color: #171717; background: #f7f7f7; }
-    main { width: min(100%, 400px); background: white; border: 1px solid #e4e4e4; border-radius: 16px; padding: 32px; }
-    h1 { margin: 4px 0 24px; font-size: 28px; }
-    p { margin: 0 0 8px; }
-    label { display: block; font-weight: 600; }
-    input:not([type=hidden]), button { display: block; width: 100%; min-height: 44px; font: inherit; border-radius: 8px; margin: 4px 0 16px; }
-    input:not([type=hidden]) { border: 1px solid #737373; padding: 8px 12px; }
-    button { background: #171717; color: white; border: 0; cursor: pointer; margin: 20px 0 0; }
-    :focus-visible { outline: 3px solid #171717; outline-offset: 3px; }
-    .errorlist { padding: 10px 10px 10px 28px; background: #f1f1f1; }
-  </style>
-</head>
-<body>
-  <main>
-    <p>Campus Helpdesk</p>
-    <h1>Sign in</h1>
-    <form method="post">
-      {% csrf_token %}
-      {{ form.as_p }}
-      <input type="hidden" name="next" value="{{ next }}">
-      <button type="submit">Sign in</button>
-    </form>
-  </main>
-</body>
-</html>
+{% extends 'registration/base.html' %}
+{% block title %}Sign in{% endblock %}
+{% block main %}
+  <h1>Sign in</h1>
+  {% for message in messages %}<p class="success" role="status"><span class="campus-check" aria-hidden="true">✓</span>{{ message }}</p>{% endfor %}
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit">Sign in</button>
+  </form>
+  {% if roster_signup_enabled %}<p class="help footer"><a href="{% url 'signup' %}">Create a Student or Staff account</a></p>{% endif %}
+  <p class="footer"><a href="{% url 'admin:index' %}">Admin login</a></p>
+{% endblock %}

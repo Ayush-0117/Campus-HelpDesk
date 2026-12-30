@@ -4,16 +4,35 @@ import frappe
 from .tickets import require_integration_user
 
 
+def resolution_activity(days):
+    return [frappe.db.sql("""
+        SELECT %(day)s AS day,
+          (SELECT COUNT(*) FROM `tabHD Ticket` t
+            WHERE t.custom_campus_requester_uuid IS NOT NULL
+              AND t.creation >= %(start)s AND t.creation < %(end)s) AS reported,
+          (SELECT COUNT(DISTINCT e.ticket) FROM `tabCampus Ticket Event` e
+            WHERE e.to_status='Resolved' AND e.occurred_at >= %(start)s
+              AND e.occurred_at < %(end)s) AS resolved
+    """, day, as_dict=True)[0] for day in days]
+
+
 @frappe.whitelist(methods=["POST"])
 def dashboard(options):
     require_integration_user()
     mode = options["mode"]
-    if mode == "summary":
+    if mode in ("summary", "admin_summary"):
         counts = frappe.db.sql("""
             SELECT
               (SELECT COUNT(*) FROM `tabHD Ticket` WHERE custom_campus_requester_uuid IS NOT NULL
                 AND status='Open') AS open_tickets,
+              (SELECT COUNT(*) FROM `tabHD Ticket` WHERE custom_campus_requester_uuid IS NOT NULL
+                AND status='In Progress') AS in_progress,
               (SELECT COUNT(*) FROM `tabCampus Incident` WHERE state IN ('Open','In Progress','Resolving')) AS incidents,
+              (SELECT COUNT(*) FROM `tabHD Ticket` WHERE custom_campus_requester_uuid IS NOT NULL
+                AND COALESCE(custom_campus_incident,'')='' AND status IN ('Open','In Progress')
+                AND JSON_VALUE(custom_campus_priority,'$.effective_band')='Urgent') AS urgent_tickets,
+              (SELECT COUNT(*) FROM `tabCampus Incident` WHERE state IN ('Open','In Progress','Resolving')
+                AND JSON_VALUE(priority_snapshot,'$.effective_band')='Urgent') AS urgent_incidents,
               (SELECT COUNT(*) FROM `tabHD Ticket` WHERE custom_campus_requester_uuid IS NOT NULL
                 AND COALESCE(custom_campus_incident,'')='' AND status IN ('Open','In Progress')
                 AND custom_campus_review_state='Actionable') AS pending_reviews,
@@ -23,7 +42,17 @@ def dashboard(options):
               (SELECT COUNT(DISTINCT ticket) FROM `tabCampus Ticket Event`
                 WHERE to_status='Resolved' AND occurred_at >= %(start_day)s AND occurred_at < %(end_day)s) AS resolved_today,
               (SELECT COUNT(DISTINCT batch) FROM `tabCampus Batch Item` WHERE outcome='Failed') AS failed_batches
-        """, options, as_dict=True)[0]
+        """, {key: options[key] for key in ("start_day", "end_day")}, as_dict=True)[0]
+        counts["urgent_work"] = counts.pop("urgent_tickets") + counts["urgent_incidents"]
+        counts["recent_incidents"] = frappe.db.sql("""
+            SELECT name AS id, title, state,
+                   JSON_VALUE(priority_snapshot,'$.effective_band') AS priority,
+                   CAST(JSON_VALUE(priority_snapshot,'$.reporter_count') AS UNSIGNED) AS reporters
+            FROM `tabCampus Incident`
+            ORDER BY detected_at DESC, name DESC LIMIT 4
+        """, as_dict=True)
+        if mode == "admin_summary":
+            counts["activity"] = resolution_activity(options["activity_days"])
         return counts
     if mode not in ("tickets", "queue", "refresh"):
         frappe.throw("Unknown dashboard query.")

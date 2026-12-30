@@ -1,14 +1,94 @@
-import { useEffect, useState } from "react";
-import { Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { AccountContext } from "./auth.js";
-import { api, csrfToken, message } from "./api.js";
-import { Editor, PublicationDetail, PublicationList } from "./Publications.jsx";
-import { Dashboard } from "./Dashboard.jsx";
-import { NewTicket } from "./NewTicket.jsx";
-import { TicketDetail, TicketList } from "./Tickets.jsx";
-import { IncidentDetail, Incidents } from "./Incidents.jsx";
-import { ReviewQueue, TicketReview } from "./TicketReview.jsx";
+import { adminWorkspace, api, csrfToken, message } from "./api.js";
+
+const NewTicket = lazy(() => import("./NewTicket.jsx").then((module) => ({ default: module.NewTicket })));
+const Dashboard = lazy(() => import("./Dashboard.jsx").then((module) => ({ default: module.Dashboard })));
+const TicketList = lazy(() => import("./TicketList.jsx"));
+const TicketDetail = lazy(() => import("./Tickets.jsx").then((module) => ({ default: module.TicketDetail })));
+const PublicationList = lazy(() => import("./Publications.jsx").then((module) => ({ default: module.PublicationList })));
+const PublicationDetail = lazy(() => import("./Publications.jsx").then((module) => ({ default: module.PublicationDetail })));
+const Editor = lazy(() => import("./Publications.jsx").then((module) => ({ default: module.Editor })));
+const Incidents = lazy(() => import("./Incidents.jsx").then((module) => ({ default: module.Incidents })));
+const IncidentDetail = lazy(() => import("./Incidents.jsx").then((module) => ({ default: module.IncidentDetail })));
+const ReviewQueue = lazy(() => import("./TicketReview.jsx").then((module) => ({ default: module.ReviewQueue })));
+const TicketReview = lazy(() => import("./TicketReview.jsx").then((module) => ({ default: module.TicketReview })));
+
+const pageTitles = [
+  [/^\/tickets\/new$/, "Report an issue"],
+  [/^\/tickets\//, "Ticket details"],
+  [/^\/tickets$/, "My tickets"],
+  [/^\/notices(?:\/|$)/, "Notices"],
+  [/^\/reports(?:\/|$)/, "Reports"],
+  [/^\/support\/tickets/, "Support tickets"],
+  [/^\/support\/review/, "Duplicate review"],
+  [/^\/support\/incidents/, "Incidents"],
+  [/^\/support\/publications/, "Publications"],
+  [/^\/support$/, "Support dashboard"],
+];
+
+function Workspace({ user, children }) {
+  const { pathname, search } = useLocation();
+  const content = useRef(null);
+  const previousPath = useRef(pathname);
+
+  useEffect(() => {
+    const kind = new URLSearchParams(search).get("kind");
+    const title = pathname.startsWith("/support/publications")
+      ? (kind === "Report" ? "Reports" : "Notices")
+      : pageTitles.find(([pattern]) => pattern.test(pathname))?.[1];
+    document.title = title ? `${title} | Campus Helpdesk` : "Campus Helpdesk";
+    if (pathname !== previousPath.current) content.current.focus();
+    previousPath.current = pathname;
+  }, [pathname, search]);
+
+  return <main key={user.uuid + user.groups.join(",")} ref={content}
+    id={adminWorkspace ? "workspace-content" : "content"}
+    className={adminWorkspace ? "admin-workspace-content" : "mx-auto w-full max-w-[1180px] px-5 py-8 md:px-10 md:py-12"}
+    tabIndex={-1}>
+    <Suspense fallback={<p role="status">Loading page…</p>}>{children}</Suspense>
+  </main>;
+}
+
+function AdminNavigation() {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+
+  useEffect(() => {
+    const nav = document.querySelector(".overview-nav");
+    if (!nav) return;
+    function navigateWithinWorkspace(event) {
+      const link = event.target.closest('a[href^="/admin/support/"]');
+      if (!link || event.defaultPrevented || event.button !== 0
+          || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      navigate(link.pathname.slice("/admin".length) + link.search);
+    }
+    nav.addEventListener("click", navigateWithinWorkspace);
+    return () => nav.removeEventListener("click", navigateWithinWorkspace);
+  }, [navigate]);
+
+  useEffect(() => {
+    const kind = new URLSearchParams(search).get("kind") || "Notice";
+    for (const link of document.querySelectorAll('.overview-nav a[href^="/admin/support/"]')) {
+      const route = link.pathname.slice("/admin".length);
+      const linkKind = new URLSearchParams(link.search).get("kind");
+      const ticketDetail = route === "/support/tickets" && pathname.startsWith("/tickets/");
+      const current = ticketDetail || ((pathname === route || pathname.startsWith(route + "/"))
+        && (!linkKind || kind === linkKind));
+      if (current) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+  }, [pathname, search]);
+
+  return null;
+}
+
+function MenuIcon({ name }) {
+  return <span className="material-symbols-outlined menu-icon" aria-hidden="true">{name}</span>;
+}
 
 export function App() {
   const [user, setUser] = useState(null);
@@ -23,9 +103,12 @@ export function App() {
       }).catch((failure) => {
         if (controller.signal.aborted) return;
         setUser(null);
-        if ([401, 403].includes(failure.response?.status)) {
+        if (!adminWorkspace && failure.response?.data?.error?.code === "admin_workspace_required") {
+          window.location.replace("/admin/");
+        } else if ([401, 403].includes(failure.response?.status)) {
           const next = window.location.pathname + window.location.search;
-          window.location.replace(`/accounts/login/?next=${encodeURIComponent(next)}`);
+          const loginPath = adminWorkspace ? "/admin/login/" : "/accounts/login/";
+          window.location.replace(`${loginPath}?next=${encodeURIComponent(next)}`);
         } else {
           setError(message(failure));
         }
@@ -42,40 +125,15 @@ export function App() {
   }, []);
 
   if (!user) {
-    return <main className="mx-auto max-w-xl px-6 py-16">
-      <h1 className="text-2xl font-semibold">Campus Helpdesk</h1>
+    return <main className={adminWorkspace ? "admin-workspace-content" : "mx-auto max-w-xl px-6 py-16"}>
+      {!adminWorkspace && <h1 className="text-2xl font-semibold">Campus Helpdesk</h1>}
       <p className="mt-3" role={error ? "alert" : "status"}>{error || "Loading your account…"}</p>
       {error && <button className="secondary mt-4" onClick={() => window.location.reload()}>Try again</button>}
     </main>;
   }
 
-  return <AccountContext.Provider value={user}><div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]">
-    <a className="skip-link" href="#content">Skip to content</a>
-    <aside className="flex flex-col gap-5 border-b border-neutral-200 bg-neutral-50 p-5 md:min-h-screen md:border-r md:border-b-0">
-      <Link to="/tickets" className="self-start text-lg font-semibold tracking-tight">Campus Helpdesk</Link>
-      <nav aria-label="Main navigation" className="flex flex-wrap gap-2 md:flex-col">
-        <NavLink end to="/tickets">My tickets</NavLink>
-        <NavLink to="/notices">Notices</NavLink>
-        <NavLink to="/reports">Reports</NavLink>
-        <NavLink to="/tickets/new">Report an issue</NavLink>
-        {user.capabilities.read_all_tickets && <>
-          <NavLink end to="/support">Dashboard</NavLink>
-          <NavLink to="/support/tickets">Support tickets</NavLink>
-          <NavLink to="/support/publications">Publications</NavLink>
-          <NavLink to="/support/review">Review queue</NavLink>
-          <NavLink to="/support/incidents">Incidents</NavLink>
-        </>}
-        {user.capabilities.admin && <a href="/admin/">Administration</a>}
-      </nav>
-      <div className="border-t border-neutral-200 pt-4 md:mt-auto">
-        <p className="break-words text-sm font-medium">{user.display_name}</p>
-        <form action="/accounts/logout/" method="post">
-          <input type="hidden" name="csrfmiddlewaretoken" value={csrfToken()} />
-          <button className="min-h-11 text-sm underline underline-offset-4" type="submit">Sign out</button>
-        </form>
-      </div>
-    </aside>
-    <main key={user.uuid + user.groups.join(",")} id="content" className="mx-auto w-full max-w-[1180px] px-5 py-8 md:px-10 md:py-12" tabIndex={-1}>
+  const workspace =
+    <Workspace user={user}>
       <Routes>
         <Route path="/" element={<Navigate to={user.capabilities.read_all_tickets ? "/support" : "/tickets"} replace />} />
         <Route path="/notices" element={<PublicationList kind="Notice"/>}/>
@@ -96,8 +154,36 @@ export function App() {
           <Route path="/support/incidents" element={<Incidents />} />
           <Route path="/support/incidents/:id" element={<IncidentDetail />} />
         </>}
-        <Route path="*" element={<><h1>Page not found</h1><Link to="/tickets">Back to tickets</Link></>} />
+        <Route path="*" element={<><h1>Page not found</h1><Link to={adminWorkspace ? "/support/tickets" : "/tickets"}>Back to tickets</Link></>} />
       </Routes>
-    </main>
+    </Workspace>;
+
+  if (adminWorkspace) {
+    return <AccountContext.Provider value={user}>
+      <a className="skip-link" href="#workspace-content">Skip to workspace content</a>
+      <AdminNavigation />
+      {workspace}
+    </AccountContext.Provider>;
+  }
+
+  return <AccountContext.Provider value={user}><div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]">
+    <a className="skip-link" href="#content">Skip to content</a>
+    <aside className="campus-sidebar flex flex-col gap-5 border-b p-5 md:min-h-screen md:border-r md:border-b-0">
+      <Link to={user.capabilities.read_all_tickets ? "/support" : "/tickets"} className="self-start text-lg font-semibold tracking-tight">Campus Helpdesk</Link>
+      <nav aria-label="Main navigation" className="flex flex-wrap gap-2 md:flex-col">
+        <NavLink end to="/tickets"><MenuIcon name="confirmation_number" />My tickets</NavLink>
+        <NavLink to="/notices"><MenuIcon name="campaign" />Notices</NavLink>
+        <NavLink to="/reports"><MenuIcon name="description" />Reports</NavLink>
+        <NavLink to="/tickets/new"><MenuIcon name="add_circle" />Report an issue</NavLink>
+      </nav>
+      <div className="border-t border-neutral-200 pt-4 md:mt-auto">
+        <p className="break-words text-sm font-medium">{user.display_name}</p>
+        <form action="/accounts/logout/" method="post">
+          <input type="hidden" name="csrfmiddlewaretoken" value={csrfToken()} />
+          <button className="min-h-11 text-sm underline underline-offset-4" type="submit">Sign out</button>
+        </form>
+      </div>
+    </aside>
+    {workspace}
   </div></AccountContext.Provider>;
 }

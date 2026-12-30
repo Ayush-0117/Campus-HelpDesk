@@ -1,0 +1,24 @@
+body.campus-admin-login { background: var(--campus-sidebar); color: var(--campus-ink); color-scheme: light; }
+.campus-admin-login #login-form {
+  padding: clamp(18px, 5vw, 28px);
+  border: 1px solid var(--campus-border);
+  border-radius: 14px;
+  background: #fff;
+}
+.campus-admin-login #login-form input:not([type="hidden"]) {
+  background: #fff;
+  border-color: #92959a;
+  color: var(--campus-ink);
+  min-height: 44px;
+}
+.campus-admin-login #login-form button[type="submit"] {
+  background: #24262a;
+  border-color: #24262a;
+  color: #fff;
+  min-height: 44px;
+}
+.campus-admin-login #login-form button[type="submit"]:hover { background: #363940; }
+.campus-admin-login #login-form :focus-visible {
+  outline: 2px solid var(--campus-blue);
+  outline-offset: 3px;
+}

@@ -18,6 +18,9 @@ import requests
 
 ORIGIN = "http://127.0.0.1:8080"
 CREDENTIALS = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve()
+VERIFY_OUTAGE = os.environ.get("CAMPUS_VERIFY_OUTAGE") == "1"
+if VERIFY_OUTAGE:
+    assert CREDENTIALS.parents[4].name in {"runtime-m2-verify", "runtime-fix-verify"}, "Use a disposable M2 runtime."
 PASSWORDS = json.loads(Path(os.environ["CAMPUS_DEMO_CREDENTIAL_FILE"]).read_text())
 PROJECT = Path(__file__).resolve().parents[2]
 
@@ -237,8 +240,7 @@ assert change(support, gap_path, "Resolved", 2, 409, note=resolution)["error"]["
 assert send(student, "GET", gap_path + "history/", 200) == gap_history
 print("Verified an altered earlier event blocks status writes even when the latest event still matches.")
 
-if os.environ.get("CAMPUS_VERIFY_OUTAGE") == "1":
-    assert CREDENTIALS.parents[4].name == "runtime-m2-verify", "Use the disposable M2 runtime."
+if VERIFY_OUTAGE:
     os.kill(int(os.environ["CAMPUS_FRAPPE_WEB_PID"]), signal.SIGTERM)
     for _ in range(40):
         try:

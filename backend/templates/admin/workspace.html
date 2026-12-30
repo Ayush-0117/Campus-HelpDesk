@@ -1,0 +1,21 @@
+{% extends 'admin/campus_layout.html' %}
+{% load static %}
+
+{% block title %}Admin workspace | Campus Helpdesk{% endblock %}
+{% block extrastyle %}
+  {{ block.super }}
+  {% for stylesheet in workspace_css %}
+    <link rel="stylesheet" href="{% static stylesheet %}">
+  {% endfor %}
+{% endblock %}
+
+{% block campus_content %}
+  <div id="root" data-workspace="admin">
+    <p role="status">Loading workspace…</p>
+  </div>
+  {% if workspace_script %}
+    <script type="module" src="{% static workspace_script %}"></script>
+  {% else %}
+    <script type="module" src="/src/admin-entry.jsx"></script>
+  {% endif %}
+{% endblock %}

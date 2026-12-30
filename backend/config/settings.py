@@ -1,3 +1,6 @@
+from django.templatetags.static import static
+
+from ipaddress import IPv4Address, IPv4Network
 import os
 from pathlib import Path
 
@@ -19,20 +22,29 @@ def config(key, default=""):
 SECRET_KEY = config("DJANGO_SECRET_KEY")
 DEBUG = False
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+ALLOWED_HOSTS += config("DJANGO_ALLOWED_HOSTS").split()
+bind_ip = config("CAMPUS_BIND_IP", "127.0.0.1")
+if bind_ip != "127.0.0.1":
+    private_networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+    if not any(IPv4Address(bind_ip) in IPv4Network(network) for network in private_networks):
+        raise ValueError("CAMPUS_BIND_IP must be loopback or the host's private IPv4 address.")
+    ALLOWED_HOSTS.append(bind_ip)
 ROOT_URLCONF = "config.urls"
 
 INSTALLED_APPS = [
-    "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
+    "unfold.apps.BasicAppConfig",
+    "config.admin.CampusAdminConfig", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
     "rest_framework", "accounts",
 ]
 MIDDLEWARE = [
-    "core.health.RequestID",
+    "core.http.ApiResponse",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.http.RequestLimits",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -65,10 +77,25 @@ AUTH_PASSWORD_VALIDATORS = [
 LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = LOGIN_URL
+ROSTER_SIGNUP_ENABLED = config("DJANGO_ROSTER_SIGNUP", "1") == "1"
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = config("DJANGO_HTTPS") == "1"
 SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Lax"
 
+# Enable these only behind a proxy that overwrites the forwarded scheme.
+if SESSION_COOKIE_SECURE:
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = int(config("DJANGO_HSTS_SECONDS", "31536000"))
+    if config("DJANGO_TRUST_PROXY") == "1":
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "collected-static"
+FRONTEND_DIST = Path(config("CAMPUS_FRONTEND_DIST")).resolve() if config("CAMPUS_FRONTEND_DIST") else None
+STATICFILES_DIRS = [("campus/assets", FRONTEND_DIST / "assets")] if FRONTEND_DIST else []
+if cache_url := config("CAMPUS_RATE_CACHE"):
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": cache_url}}
+RATE_LIMITS = config("CAMPUS_RATE_LIMITS", "1") == "1"
+
 TIME_ZONE = "UTC"
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -86,3 +113,11 @@ FRAPPE_TIME_ZONE = config("FRAPPE_TIME_ZONE", "UTC")
 FRAPPE_API_KEY = config("FRAPPE_API_KEY")
 FRAPPE_API_SECRET = config("FRAPPE_API_SECRET")
 FRAPPE_CREDENTIAL_FILE = config("FRAPPE_CREDENTIAL_FILE")
+
+UNFOLD = {
+    "SITE_TITLE": "Campus Helpdesk",
+    "SITE_HEADER": "Campus Helpdesk",
+    "SITE_URL": "/admin/",
+    "THEME": "light",
+    "STYLES": [lambda request: static("accounts/theme.css"), lambda request: static("accounts/unfold-theme.css")],
+}

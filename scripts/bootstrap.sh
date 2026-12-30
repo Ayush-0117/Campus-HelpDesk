@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run through Compose setup with stdin redirected from this file.
+# Runs inside the Compose setup service.
 set -euo pipefail
 site=campus.localhost
 bench --version
@@ -16,10 +16,13 @@ node -e 'process.exit(process.versions.node.split(".")[0] === "24" ? 0 : 1)' || 
 }
 # Pin source before installing into a new Bench. Existing checkouts are only inspected.
 staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
 pinned_source() {
     local app=$1 url=$2 revision=$3
     git init -q "$staging/$app"
-    git -C "$staging/$app" fetch -q --depth=1 "$url" "$revision"
+    echo "Fetching pinned $app source"
+    timeout 300 git -C "$staging/$app" -c http.version=HTTP/1.1 \
+        -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=60 fetch --depth=1 "$url" "$revision"
     git -C "$staging/$app" checkout -q -b campus-pinned FETCH_HEAD
 }
 frappe_rev=1e59ebb8121933131de8bea83d58e8e6c80ac43b

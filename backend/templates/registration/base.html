@@ -1,0 +1,18 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} | Campus Helpdesk</title>
+  <link rel="stylesheet" href="{% static 'accounts/theme.css' %}">
+  <link rel="stylesheet" href="{% static 'accounts/auth.css' %}">
+</head>
+<body>
+  <main>
+    <span class="brand">Campus Helpdesk</span>
+    {% block main %}{% endblock %}
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

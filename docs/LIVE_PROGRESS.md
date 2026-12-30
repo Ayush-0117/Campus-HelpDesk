@@ -1,3 +1,23 @@
 # Campus Helpdesk live progress
 
-29 December 2026, 01:22 IST. M6 delivery preparation. The native demo at http://127.0.0.1:8080 passed a Chrome rehearsal across the two students, Staff, Support and Admin. The source push to private GitHub `main` and an authenticated clone of `efd0b72` passed. README.md and AI_USAGE.md contain the reviewer setup and AI examples. Docker daemon access, reviewer-account access, recording and submission remain open. See [PROGRESS.md](PROGRESS.md) for commands and the 47-row matrix.
+30 December 2026, 01:38 IST. The Admin namespace and seven-day resolution chart are live at http://127.0.0.1:8080/admin/. Admin Tickets and private assets use protected Admin APIs. Existing requester and Support workflows passed in desktop Chrome and iPhone 13 WebKit emulation. See [PROGRESS.md](PROGRESS.md#admin-workspace-namespace-and-activity-chart).
+
+The regular Support sidebar now omits the Administration entry. Verified in Chrome with both demo roles. The Admin workspace remains at /admin/.
+
+The regular sidebar now contains My tickets, Notices, Reports and Report an issue with Unfold icons. Verified on the live Support dashboard in Chrome.
+
+Campus Admin accounts now redirect from the regular portal to /admin/ and receive HTTP 403 from the regular APIs. Live Chrome checks passed for Admin, Support, Student and Staff.
+
+30 December 2026 IST. Production-readiness review completed. The current frontend builds, 12 offline tests passed, and live Student, Support and Admin read checks passed in Chrome. The disposable write regression was blocked during startup. The checked-in setup remains a local reviewer demo. [Findings and verification](PRODUCTION_READINESS.md)
+
+30 December 2026 IST. Both portals build to compiled assets. The full browser workflow passed in Chrome, Firefox and WebKit on the disposable Frappe site. Live API checks verified private recovery, CSRF and ownership, as well as Frappe rollback, replay and outage behavior. The regular demo continues on its existing loopback runtime. [Hardening and verification](PROGRESS.md#frontend-api-and-private-staging-hardening)
+
+The compiled build also passed Pixel 7, desktop Safari and iPad profiles, completing the six-profile matrix. The private TLS edge smoke passed, and the fresh 300-ticket worker interruption recovered all outcomes with three ordered events per ticket.
+
+30 December 2026 IST. The live [Admin workspace](http://127.0.0.1:8080/admin/) shares the same header, menu and content frame across Overview, Tickets, Duplicates, Incidents, Notices and Reports. Verified on the regular demo at 1440 px and 390 px. [Verification](PROGRESS.md#shared-admin-workspace-layout)
+
+30 December 2026 IST. The live [Admin panel](http://127.0.0.1:8080/admin/) has no left sidebar. Workspace links sit above the content. The account, Change password and Sign out are in the footer. Verified on the regular demo in desktop and narrow Chrome and in the disposable compiled Chrome and iPhone WebKit workflow. [Verification](PROGRESS.md#admin-navigation-and-account-footer)
+
+30 December 2026 IST. Phase 0 items P0-01 through P0-05 are complete. On `runtime-fix-verify`, the reviewer fixture ran twice with four stable ticket IDs, seven ordered events and two notices. Chrome verified both first pages. The authorized `runtime-m1` backup restored independently and verified 58 owned histories and 13 private file links. The new `runtime-demo-clean` site was seeded separately and stopped after provisioning. The existing regular demo remains active. [Verification](PROGRESS.md#p0-05-disposable-seed-rehearsal-r06-doc-01-ops-01-u04-u12)
+
+30 December 2026 IST. The P0-06 pre-commit regression passed on `runtime-fix-verify`, including Chrome, Frappe rollback and outage, requester isolation, and interrupted batch recovery. Git staging, commit, push and clean-clone verification await authorization. [Verification](PROGRESS.md#p0-06-baseline-review-before-git-approval-r06-doc-01-doc-03-u12)

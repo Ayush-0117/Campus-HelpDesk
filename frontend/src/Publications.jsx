@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { RequestState, useApi } from "./Tickets.jsx";
+import { Badge } from "./Badge.jsx";
+import { useApi } from "./requests.js";
+import { RequestState } from "./RequestState.jsx";
 import { useIncidentMutation } from "./incidentForms.js";
 
 const types = ["Announcement","Outage","Maintenance","Investigation update","Restoration update","Urgent alert"];
@@ -10,7 +12,7 @@ const reportLabels = {verified_start:"Verified start",root_cause:"Confirmed root
 function Article({ item }) {
   return <article className="mt-4 max-w-[720px] rounded-xl border p-5">
     <h2 className="text-xl font-semibold">{item.headline}</h2>
-    <p className="mt-1 text-sm">{item.kind} · {item.published_at ? new Date(item.published_at).toLocaleString() : "Draft"}</p>
+    <p className="mt-1 text-sm">{item.notice_type ? <Badge value={item.notice_type} /> : item.kind} · {item.published_at ? new Date(item.published_at).toLocaleString() : "Draft"}</p>
     <p className="mt-4 whitespace-pre-wrap break-words">{item.body}</p>
     {item.kind === "Report" && <dl className="mt-3 grid gap-2">{Object.entries(item.report_fields || {}).map(([key,value])=>
       <div key={key}><dt>{reportLabels[key] || key}</dt><dd className="whitespace-pre-wrap">{value}</dd></div>)}</dl>}
@@ -30,7 +32,7 @@ export function PublicationList({ kind, editor=false }) {
     {!query.result ? <RequestState {...query} loading="Loading publications…" /> : <>
       <ul className="mt-5 divide-y">{query.result.items.map(item=><li className="py-3" key={item.id}>
         <Link className="font-semibold underline" to={prefix+"/"+item.id+"?kind="+actual}>{item.headline}</Link>
-        <p>{item.pinned ? "Pinned · " : ""}{editor ? item.state+" · "+item.audience : item.notice_type}</p></li>)}</ul>
+        <p className="mt-1 text-sm">{item.pinned ? "Pinned · " : ""}{editor ? <><Badge value={item.state} /> · {item.audience}</> : item.notice_type && <Badge value={item.notice_type} />}</p></li>)}</ul>
       {!query.result.items.length && <p>No {actual.toLowerCase()}s are available.</p>}
       {(page>1 || query.result.has_more) && <div className="flex gap-3">
         <button className="secondary" disabled={page<=1} onClick={()=>setParams({kind:actual,page:page-1})}>Previous</button>

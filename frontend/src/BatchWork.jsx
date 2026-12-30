@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, message } from "./api.js";
 import { useIncidentMutation } from "./incidentForms.js";
-import { RequestState, useApi } from "./Tickets.jsx";
+import { useApi } from "./requests.js";
+import { RequestState } from "./RequestState.jsx";
 
 function Progress({ id, finished }) {
   const [result, setResult] = useState(null);
@@ -27,8 +28,14 @@ function Progress({ id, finished }) {
     try { await api.post(`batches/${id}/retry/`); setRefresh((n) => n + 1); }
     catch (failure) { setError(message(failure)); }
   }
-  return <section className="feedback mt-4"><h2>Batch progress</h2>
-    {result && <p>{Object.entries(result.counts).map(([key, n]) => `${key} ${n}`).join(" · ")} · {checked?.toLocaleTimeString()}</p>}
+  const tone = result?.target_status === "Resolved" ? "progress" : "info";
+  const total = result ? Object.values(result.counts).reduce((sum, count) => sum + count, 0) : 0;
+  return <section className="feedback mt-4" data-tone={error || result?.failures.length ? "urgent" : tone}><h2>Batch progress</h2>
+    {result && total > 0 && <progress className="batch-bar" data-tone={tone}
+      aria-label={result.target_status === "Resolved" ? "Bulk resolution progress" : "Background processing progress"}
+      value={result.counts.Succeeded} max={total} />}
+    {result && <><p role="status">{Object.entries(result.counts).map(([key, n]) => `${key} ${n}`).join(" · ")}</p>
+      <p className="text-sm">Checked {checked?.toLocaleTimeString()}</p></>}
     {result?.failures.map((row) => <p key={row.ticket}>Ticket {row.ticket} · {row.failure_code}</p>)}
     {error && <p role="alert">{error}</p>}<button className="secondary" onClick={reconcile}>Reconcile batch</button>
   </section>;

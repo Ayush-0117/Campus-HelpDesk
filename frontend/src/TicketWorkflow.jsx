@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import { api, message } from "./api.js";
+import { newRequestId } from "./requestId.js";
 
 const nextStatus = { Open: "In Progress", "In Progress": "Resolved" };
 
@@ -24,7 +25,7 @@ export function StatusAction({ ticket, consistent, refresh }) {
     const command = { status, expected_revision: ticket.revision, resolution_note };
     const signature = JSON.stringify(command);
     if (attempt.current?.signature !== signature) {
-      attempt.current = { signature, key: crypto.randomUUID() };
+      attempt.current = { signature, key: newRequestId() };
     }
     pending.current = true;
     setBusy(true);
@@ -49,14 +50,14 @@ export function StatusAction({ ticket, consistent, refresh }) {
     {resolving && <label className="mt-3 block">
       Resolution note
       <textarea value={note} onChange={(event) => setNote(event.target.value)} required maxLength={2000}
-        rows={3} disabled={busy} aria-describedby="resolution-note-help" />
+        rows={3} aria-invalid={Boolean(error)} disabled={busy} aria-describedby="resolution-note-help" />
       <span id="resolution-note-help" className="mt-1 block font-normal text-neutral-600">
         The requester will see this note in the ticket history.
       </span>
     </label>}
     {error && <p role="alert" className="feedback mt-3">{error}</p>}
     <div className="mt-4 flex flex-wrap gap-3">
-      <button className="primary" type="submit" disabled={busy}>
+      <button className="primary" data-tone={resolving ? "progress" : "info"} type="submit" disabled={busy}>
         {busy ? "Saving…" : resolving ? "Resolve ticket" : "Start work"}
       </button>
       {error && <button className="secondary" type="button" onClick={refresh}>Refresh ticket</button>}

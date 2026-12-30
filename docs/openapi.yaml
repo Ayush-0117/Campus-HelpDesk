@@ -1,0 +1,1497 @@
+openapi: 3.1.0
+info:
+  title: Campus Helpdesk browser API
+  version: 1.0.0
+  description: Same-origin session APIs. Authenticate with the Django sign-in form and copy the csrftoken cookie
+    to X-CSRFToken on writes. Requester access is scoped before lookup and paging, inaccessible ticket IDs are 404.
+    A repeated operation uses the original key and input. Admin operations use /admin/api and retain the underlying
+    operation permissions.
+servers:
+- url: /api
+- url: /admin/api
+  description: Django Admin operational permission required.
+security:
+- SessionCookie: []
+paths:
+  /health/:
+    servers:
+    - url: /api
+    get:
+      summary: Check database and Frappe readiness
+      description: Access requires Campus member.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': &id001
+          $ref: '#/components/responses/Error'
+        '403': &id002
+          $ref: '#/components/responses/Error'
+        '404': &id003
+          $ref: '#/components/responses/Error'
+        '429': &id004
+          $ref: '#/components/responses/RateLimited'
+        '503': &id005
+          $ref: '#/components/responses/Error'
+        '504': &id006
+          $ref: '#/components/responses/Error'
+  /me/:
+    get:
+      summary: Read the signed-in identity and capabilities
+      description: Access requires Campus member.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+  /categories/:
+    get:
+      summary: List active category and subtype choices
+      description: Access requires Campus member.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: array
+                items: &id012
+                  type: object
+                  additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+  /tickets/:
+    get:
+      summary: List tickets, newest first
+      description: Access requires the requester or Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketPage'
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - &id013
+        $ref: '#/components/parameters/Page'
+      - &id014
+        $ref: '#/components/parameters/PageSize'
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+          maxLength: 140
+      - in: query
+        name: scope
+        required: false
+        schema:
+          type: string
+          enum:
+          - mine
+          - all
+      - in: query
+        name: category
+        required: false
+        schema: &id008
+          type: string
+      - in: query
+        name: status
+        required: false
+        schema: &id016
+          type: string
+          enum:
+          - Open
+          - In Progress
+          - Resolved
+    post:
+      summary: Create an Open ticket or replay the original create
+      description: Access requires Campus member.
+      responses:
+        '201':
+          description: Created
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema: &id007
+                $ref: '#/components/schemas/TicketMutation'
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema: *id007
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': &id009
+          $ref: '#/components/responses/Error'
+        '413': &id010
+          $ref: '#/components/responses/Error'
+        '415': &id011
+          $ref: '#/components/responses/Error'
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewTicket'
+  /tickets/submission/:
+    get:
+      summary: Find a committed submission by its original key
+      description: Access requires the creating account.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                properties:
+                  id: *id008
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - $ref: '#/components/parameters/OperationId'
+  /tickets/{ticket_id}/:
+    parameters:
+    - in: path
+      name: ticket_id
+      required: true
+      schema: *id008
+    get:
+      summary: Read ticket detail
+      description: Access requires the requester or Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+  /tickets/{ticket_id}/history/:
+    parameters:
+    - in: path
+      name: ticket_id
+      required: true
+      schema: *id008
+    get:
+      summary: Read persisted history
+      description: Access requires the requester or Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+  /tickets/{ticket_id}/status/:
+    parameters:
+    - in: path
+      name: ticket_id
+      required: true
+      schema: *id008
+    patch:
+      summary: Apply or replay a status transition
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketMutation'
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusTransition'
+  /tickets/{ticket_id}/files/:
+    parameters:
+    - in: path
+      name: ticket_id
+      required: true
+      schema: *id008
+    get:
+      summary: List private image metadata
+      description: Access requires the requester or Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: array
+                items: *id012
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+    post:
+      summary: Attach one private still image, up to 5 MiB
+      description: Access requires the requester or Support access.
+      responses:
+        '201':
+          description: Created
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ImageUpload'
+  /tickets/{ticket_id}/files/{file_id}/:
+    parameters:
+    - in: path
+      name: ticket_id
+      required: true
+      schema: *id008
+    - in: path
+      name: file_id
+      required: true
+      schema: *id008
+    get:
+      summary: Read an authorized private image
+      description: Access requires the requester or Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+  /support/dashboard/:
+    get:
+      summary: Read operational summary
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+  /support/agents/:
+    get:
+      summary: List eligible agents
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+  /support/tickets/:
+    get:
+      summary: List all Campus tickets
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - *id013
+      - *id014
+      - in: query
+        name: q
+        required: false
+        schema: *id008
+      - in: query
+        name: state
+        required: false
+        schema: *id008
+      - in: query
+        name: category
+        required: false
+        schema: *id008
+      - in: query
+        name: priority
+        required: false
+        schema: *id008
+      - in: query
+        name: assignee
+        required: false
+        schema: *id008
+      - in: query
+        name: incident
+        required: false
+        schema: *id008
+      - in: query
+        name: sort
+        required: false
+        schema: *id008
+  /support/queue/:
+    get:
+      summary: List active operational work
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - *id013
+      - *id014
+      - in: query
+        name: q
+        required: false
+        schema: *id008
+      - in: query
+        name: state
+        required: false
+        schema: *id008
+      - in: query
+        name: category
+        required: false
+        schema: *id008
+      - in: query
+        name: priority
+        required: false
+        schema: *id008
+      - in: query
+        name: assignee
+        required: false
+        schema: *id008
+      - in: query
+        name: incident
+        required: false
+        schema: *id008
+      - in: query
+        name: sort
+        required: false
+        schema: *id008
+  /support/review/:
+    get:
+      summary: List standalone active tickets for review
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - *id013
+      - *id014
+  /incidents/:
+    get:
+      summary: List incidents
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - in: query
+        name: state
+        required: false
+        schema: *id008
+      - in: query
+        name: owner
+        required: false
+        schema: *id008
+      - in: query
+        name: priority
+        required: false
+        schema: *id008
+    post:
+      summary: Create a reviewed incident
+      description: Access requires Support access.
+      responses:
+        '201':
+          description: Created
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id012
+  /incidents/{incident_id}/:
+    parameters:
+    - in: path
+      name: incident_id
+      required: true
+      schema: *id008
+    get:
+      summary: Read incident detail
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+    patch:
+      summary: Change incident assignment or triage
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id012
+  /batches/{batch_id}/:
+    parameters:
+    - in: path
+      name: batch_id
+      required: true
+      schema: *id008
+    get:
+      summary: Read committed batch progress
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+  /tickets/{ticket_id}/priority/:
+    parameters:
+    - in: path
+      name: ticket_id
+      required: true
+      schema: *id008
+    get:
+      summary: Read priority breakdown
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+    patch:
+      summary: Update or refresh ticket priority
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id012
+  /tickets/{ticket_id}/matches/:
+    parameters:
+    - in: path
+      name: ticket_id
+      required: true
+      schema: *id008
+    get:
+      summary: Rank related reports
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          type: string
+          maxLength: 140
+    post:
+      summary: Record a duplicate review decision
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id012
+  /support/refresh/:
+    post:
+      summary: Refresh saved queue priority
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+  /incidents/{incident_id}/members/:
+    parameters:
+    - in: path
+      name: incident_id
+      required: true
+      schema: *id008
+    post:
+      summary: Confirm a reviewed membership change
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id012
+  /batches/{batch_id}/retry/:
+    parameters:
+    - in: path
+      name: batch_id
+      required: true
+      schema: *id008
+    post:
+      summary: Reconcile batch outcomes
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+  /tickets/{ticket_id}/classification/:
+    parameters:
+    - in: path
+      name: ticket_id
+      required: true
+      schema: *id008
+    patch:
+      summary: Reclassify a ticket with reason and revision
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id012
+  /incidents/{incident_id}/start/:
+    parameters:
+    - in: path
+      name: incident_id
+      required: true
+      schema: *id008
+    get:
+      summary: Preview incident start
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+    post:
+      summary: Queue reviewed incident start
+      description: Access requires Support access.
+      responses:
+        '202':
+          description: Accepted
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - expected_revision
+              - preview_key
+              properties:
+                expected_revision: &id015
+                  type: integer
+                  minimum: 1
+                preview_key:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+                resolution_note:
+                  type: string
+                  maxLength: 2000
+  /incidents/{incident_id}/resolve/:
+    parameters:
+    - in: path
+      name: incident_id
+      required: true
+      schema: *id008
+    get:
+      summary: Preview incident resolve
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+    post:
+      summary: Queue reviewed incident resolve
+      description: Access requires Support access.
+      responses:
+        '202':
+          description: Accepted
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - expected_revision
+              - preview_key
+              properties:
+                expected_revision: *id015
+                preview_key:
+                  type: string
+                  pattern: ^[a-f0-9]{64}$
+                resolution_note:
+                  type: string
+                  maxLength: 2000
+  /publications/:
+    get:
+      summary: Read scoped publications
+      description: Access requires audience membership.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - in: query
+        name: kind
+        required: false
+        schema:
+          type: string
+          enum:
+          - Notice
+          - Report
+          default: Notice
+      - $ref: '#/components/parameters/Page'
+  /publications/{publication_id}/:
+    parameters:
+    - in: path
+      name: publication_id
+      required: true
+      schema: *id008
+    get:
+      summary: Read scoped publications
+      description: Access requires audience membership.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - in: query
+        name: kind
+        required: false
+        schema:
+          type: string
+          enum:
+          - Notice
+          - Report
+          default: Notice
+  /support/publications/:
+    get:
+      summary: Read scoped publications
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - in: query
+        name: kind
+        required: false
+        schema:
+          type: string
+          enum:
+          - Notice
+          - Report
+          default: Notice
+      - $ref: '#/components/parameters/Page'
+    post:
+      summary: Save a publication draft
+      description: Access requires Support access.
+      responses:
+        '201':
+          description: Created
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id012
+  /support/publications/{publication_id}/:
+    parameters:
+    - in: path
+      name: publication_id
+      required: true
+      schema: *id008
+    get:
+      summary: Read scoped publications
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '429': *id004
+        '503': *id005
+        '504': *id006
+      parameters:
+      - in: query
+        name: kind
+        required: false
+        schema:
+          type: string
+          enum:
+          - Notice
+          - Report
+          default: Notice
+    patch:
+      summary: Save, publish, correct, or archive a publication
+      description: Access requires Support access.
+      responses:
+        '200':
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400': *id001
+        '403': *id002
+        '404': *id003
+        '409': *id009
+        '413': *id010
+        '415': *id011
+        '503': *id005
+        '504': *id006
+        '429': *id004
+      parameters:
+      - $ref: '#/components/parameters/CSRF'
+      - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id012
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: sessionid
+  headers:
+    RequestId:
+      schema: *id008
+  parameters:
+    Page:
+      in: query
+      name: page
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+        default: 1
+    PageSize:
+      in: query
+      name: page_size
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    CSRF:
+      in: header
+      name: X-CSRFToken
+      required: true
+      schema: *id008
+    OperationId:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: &id017
+        type: string
+        format: uuid
+  schemas:
+    TicketSummary:
+      type: object
+      required:
+      - id
+      - title
+      - category
+      - status
+      - created_at
+      properties:
+        id: *id008
+        title: *id008
+        category: *id008
+        status: *id016
+        created_at:
+          type: string
+          format: date-time
+    TicketMutation:
+      type: object
+      required:
+      - id
+      - status
+      - revision
+      properties:
+        id: *id008
+        status: *id016
+        revision: *id015
+    TicketPage:
+      type: object
+      required:
+      - items
+      - page
+      - has_more
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TicketSummary'
+        page: &id019
+          type: integer
+        has_more:
+          type: boolean
+    NewTicket:
+      type: object
+      required:
+      - title
+      - description
+      - category
+      - requester_email
+      properties:
+        title:
+          type: string
+          maxLength: 140
+        description:
+          type: string
+          maxLength: 5000
+        category: *id008
+        requester_email:
+          type: string
+          format: email
+        subcategory:
+          type: string
+          maxLength: 100
+        other_category:
+          type: string
+          maxLength: 100
+        location:
+          type: string
+          maxLength: 140
+        follow_up_of: *id008
+    StatusTransition:
+      type: object
+      required:
+      - status
+      - expected_revision
+      properties:
+        status: *id016
+        expected_revision: *id015
+        resolution_note:
+          type: string
+          maxLength: 2000
+          description: Required and nonblank for Resolved.
+    ImageUpload:
+      type: object
+      required:
+      - file
+      - upload_id
+      properties:
+        file:
+          type: string
+          format: binary
+        upload_id: *id017
+    Error:
+      type: object
+      required:
+      - error
+      - request_id
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code: *id008
+            message: *id008
+            fields:
+              type: object
+        request_id: *id008
+  responses:
+    Error:
+      description: Sanitized error with a correlation identifier.
+      headers:
+        X-Request-ID: &id018
+          $ref: '#/components/headers/RequestId'
+      content: &id020
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: Sanitized error with a correlation identifier.
+      headers:
+        X-Request-ID: *id018
+        Retry-After:
+          schema: *id019
+      content: *id020

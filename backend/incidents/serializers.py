@@ -103,7 +103,7 @@ class Classification(Revision):
 
 
 class IncidentQuery(StrictSerializer):
-    state = serializers.ChoiceField(choices=("Open", "In Progress", "Resolving", "Resolved"), required=False)
+    state = serializers.ChoiceField(choices=("Active", "Open", "In Progress", "Resolving", "Resolved"), required=False)
     owner = serializers.UUIDField(required=False)
     priority = serializers.ChoiceField(choices=BANDS, required=False)
 

@@ -1,0 +1,5 @@
+role,campus_id,email
+Student,ST-26001,newstudent@example.com
+Student,ST-26002,newstudent2@example.com
+Staff,EMP-26001,newstaff@example.com
+Staff,EMP-26002,newstaff2@example.com

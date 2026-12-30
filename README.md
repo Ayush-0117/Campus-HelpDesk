@@ -1,8 +1,49 @@
 # Campus Helpdesk | Software Developer Internship Assignment
 
-**Campus Helpdesk on Fedora 45.** Requesters can report issues, attach private images and track ticket history. Support can resolve individual reports, review possible duplicates, and assign and prioritize incidents. See [progress](docs/PROGRESS.md), [assignment](docs/ASSIGNMENT.md), [design](docs/Campus_Helpdesk.md) and [build order](docs/BUILD.md).
+Campus Helpdesk is a browser app for reporting campus issues and tracking resolution. Requesters can attach private images and follow their ticket history. Support can resolve individual reports, review possible duplicates, and assign and prioritize incidents. See the [assignment](docs/ASSIGNMENT.md), [design](docs/Campus_Helpdesk.md) and [verification record](docs/PROGRESS.md).
+
+## Run with Docker on Windows, macOS or Linux
+
+Install Docker Desktop with Linux containers, or Docker Engine with the Compose plugin on Linux. Run `docker version` and check for both Client and Server. Use `python3 scripts/init_env.py` once from the checkout to generate `.env` (use `py -3 scripts/init_env.py` in Windows PowerShell). The generator preserves an existing `.env`. Keep this file with its database volumes. [Docker Compose installation](https://docs.docker.com/compose/install/)
+
+Run the same commands in PowerShell or a macOS/Linux terminal from the repository root.
+
+```sh
+docker compose --profile bootstrap build setup
+docker compose --profile bootstrap run --rm -T setup
+docker compose --profile application up -d --build
+docker compose --profile application ps
+```
+
+Open **http://127.0.0.1:8080** when the services are ready. If 8080 is occupied, set `CAMPUS_PORT=18080` in `.env` before starting and use the new port in the URL. Copy `/var/lib/campus/demo-accounts.json` from the Django container into a private local folder with `docker compose --profile application cp django:/var/lib/campus/demo-accounts.json <private-folder>`. Open that copy locally and use the `student01` entry to sign in as `student01@example.com`. Allow time on the first run to download the images, build the pinned Frappe and Helpdesk assets and create the site. Setup provisions a dedicated Agent. A small named volume gives Django read-only access to the Agent credentials. Only the frontend publishes a port. It forwards API, login, Admin and static requests to Django on the same browser origin.
+
+Load the fictional reviewer scenario through Django. The command can be repeated.
+
+```sh
+docker compose --profile application exec -T -e CAMPUS_TEST_ORIGIN=http://127.0.0.1:8081 -e CAMPUS_DEMO_CREDENTIAL_FILE=/var/lib/campus/demo-accounts.json django python scripts/supplement/seed_demo.py
+```
+
+Check the live Helpdesk site and stop the app while keeping the databases and private files.
+
+```sh
+docker compose exec -T web curl -fsS -H "Host: campus.localhost" http://127.0.0.1:8000/api/method/ping
+docker compose exec -T web bash -ec "cd frappe-bench && bench --site campus.localhost list-apps"
+docker compose --profile application stop
+```
+
+The container workflow was exercised with Podman on Linux x86-64. The test used temporary host networking for the initial source and asset downloads, then ran the app on the normal Compose network. See the [test results](docs/PROGRESS.md#m6-desktop-hosting-and-phone-browser-portability).
+
+### Open on Android or iPhone over Wi‑Fi
+
+1. Connect the phone and the desktop host to the same trusted private Wi‑Fi network. Find the desktop's IPv4 address in its network settings.
+2. Set `CAMPUS_BIND_IP` in `.env` to that address, for example `192.168.1.25`. Restart with `docker compose --profile application up -d`. If host port 8080 is occupied, also set `CAMPUS_PORT` to an available port.
+3. Open `http://192.168.1.25:8080` in Chrome on Android or Safari on iPhone, using the host's address and selected port. Use that same URL on the desktop during the demo. Select a JPEG, PNG or WebP when attaching evidence. A screenshot is a convenient option on iPhone.
+
+If the desktop opens the address and the phone cannot, check that the host firewall permits the app port on the private network and that Wi‑Fi allows devices to reach each other. Use only fictional records in this HTTP mode. Keep router port forwarding off. Restore `CAMPUS_BIND_IP=127.0.0.1` and rerun `up -d` when finished. The UI uses Tailwind 4, whose core browser baseline is Chrome 111, Safari 16.4 and Firefox 128. [Browser baseline](https://tailwindcss.com/docs/compatibility) · [Docker Desktop port networking](https://docs.docker.com/desktop/features/networking/)
 
 ## Run Campus Helpdesk locally
+
+This native development and verification path uses Fedora 45. For phone access with the native launcher, run `CAMPUS_BIND_IP=192.168.1.25 bash scripts/m1/run.sh` with the desktop host's private address.
 
 Use the native prerequisites below and Node 22.23.4 with npm 10.9.9. Prepare the native dependencies once per checkout. If the M0 installation already works, start with the Python and frontend install commands. The Python requirements pin scikit-learn 1.10.0 and the dependencies used for matching.
 
@@ -14,9 +55,36 @@ bash scripts/m1/run.sh -- .venv/bin/python scripts/supplement/seed_demo.py
 bash scripts/m1/run.sh
 ```
 
-Open **http://127.0.0.1:8080**. The startup command prints the path to a mode-0600 demo credential file. Open it locally and sign in as `student01@example.com` with the `student01` password. Use `student02@example.com` for the requester isolation check, `staff01@example.com` to see the shared requester interface, `support01@example.com` to see all Campus tickets, and `admin01@example.com` for Django Admin at `/admin/`. All five fictional accounts use `CampusDemo2026!` in the loopback-only native demo. New demo accounts receive this password. Later starts preserve existing credentials and administrator changes. Repeat startup preserves the site and accounts. Press Ctrl+C in the terminal to stop the local processes.
+Open **http://127.0.0.1:8080**. The startup command prints the path to a mode-0600 demo credential file. Open it locally and sign in as `student01@example.com` with the `student01` password. Use `student02@example.com` for the requester isolation check, `staff01@example.com` to see the shared requester interface, `support01@example.com` to see all Campus tickets, and `admin01@example.com` for Django Admin at `/admin/`. The loopback-only native launcher initializes the five fictional accounts with a shared demo password. Later starts preserve existing credentials and administrator changes. Repeat startup preserves the site and accounts. Press Ctrl+C in the terminal to stop the local processes.
 
 The native launcher uses an independent `.venv/m0/runtime-m1` volume. MariaDB stores Django accounts in `campus_auth` and Helpdesk records in the separate Frappe site database. The launcher applies the versioned Frappe custom fields, installs Campus Ops before starting Frappe, runs the Django migrations and provisions fictional accounts. Django uses the Agent token from the local site's private file. Vite forwards `/api/`, `/accounts/`, `/admin/` and `/static/` to Django at 8081 and preserves the browser host for CSRF verification. It exposes the app on 8080. Frappe serves Django on 8082. [Vite proxy options](https://vite.dev/config/server-options#server-proxy) · [Django REST Framework CSRF guide](https://www.django-rest-framework.org/topics/ajax-csrf-cors/)
+
+### Demo signup and Django Unfold Admin
+
+Open **Create a Student or Staff account** on the sign-in page. Enter a matching demo ID and campus email, then choose and confirm a password with eight or more characters, an uppercase letter, a number and a symbol.
+
+|Role|Campus ID|Campus email|
+|---|---|---|
+|Student|`ST-26001`|`newstudent@example.com`|
+|Staff|`EMP-26001`|`newstaff@example.com`|
+
+Load the fictional roster once into a running native demo after the migrations apply.
+
+```sh
+DB_HOST=127.0.0.1 DB_PORT=13306 .venv/bin/python backend/manage.py import_campus_roster scripts/fixtures/demo-campus-roster.csv
+```
+
+For the Docker demo, run the equivalent through the Django service.
+
+```sh
+docker compose --profile application exec -T django python backend/manage.py import_campus_roster /dev/stdin < scripts/fixtures/demo-campus-roster.csv
+```
+
+The MariaDB roster represents the college records in this template. The command takes a complete UTF-8 CSV with the columns `role,campus_id,email`. Each ID and email must be unique. A successful import replaces signup eligibility. Existing accounts and ticket ownership stay intact, including for IDs omitted from a later roster. An existing ID with conflicting identity details rejects the import. Reimporting the demo CSV does not let someone register an ID a second time.
+
+Django matches both the ID and assigned email, locks the eligible row, and creates the hashed-password account and its requester group in one transaction. Use fictional identities for the demo. The sign-in page also links to **Admin login** at `/admin/login/`. Admin accounts must use that link. Django Unfold shows four operational counts, recent incidents, seven days of resolution activity (IST), and account and roster tools. [Django Unfold quickstart](https://unfoldadmin.com/docs/installation/quickstart/)
+
+Overview and the operational pages under `/admin/support/` share the Django Unfold header and horizontal workspace menu. The signed-in account, change-password link, and Sign out are in the footer. React updates the content area as you move among Tickets, Duplicates, Incidents, Notices and Reports. These pages read data through `/admin/api/`. Every Admin API also runs the existing endpoint permissions and validation. For example, `/admin/support/tickets` reads `/admin/api/support/tickets/`. Requester and Support pages keep their existing routes and `/api/` endpoints. The development runner loads the React workspace from Vite on the same origin. The compiled build resolves the workspace JavaScript and stylesheet through the Vite manifest.
 
 ### Verify reporting and the status workflow
 
@@ -34,7 +102,9 @@ CAMPUS_RUNTIME=runtime-m2-verify CAMPUS_WEB_WORKERS=2 bash scripts/m1/run.sh -- 
 npm run build --prefix frontend
 ```
 
-The browser check uses Google Chrome at `/usr/bin/google-chrome` by default. Set `CAMPUS_CHROME` to the path of a compatible installed Chrome or Chromium binary if needed. The HTTP checks cover ticket and upload replay, malformed files, attachment limits, two-user isolation, CSRF, filters and paging, transition validation, rollback and concurrent updates. Chrome checks the requester and support workflows on the same origin. The last check stops Frappe on the disposable site and verifies Django's error response.
+The browser check uses Google Chrome at `/usr/bin/google-chrome` when present and Playwright's Chromium otherwise. Set `CAMPUS_CHROME` to the path of another installed Chrome or Chromium binary if needed. The HTTP checks cover ticket and upload replay, malformed files, attachment limits, two-user isolation, CSRF, filters and paging, transition validation, rollback and concurrent updates. The last check stops Frappe on the disposable site and verifies Django's error response.
+
+Run the same browser workflow against a disposable site with `CAMPUS_TEST_BROWSER` set to `chromium`, `firefox` or `webkit`. Optional `CAMPUS_TEST_DEVICE` names include `Pixel 7`, `Desktop Firefox`, `iPhone 13` and `iPad (gen 7)`. Keep the browser and device profile matched. Set `CAMPUS_DEMO_CREDENTIAL_FILE` to the disposable account file and `CAMPUS_TEST_ORIGIN` to the disposable app URL if the launcher has not supplied them. Use `CAMPUS_TEST_INSECURE=1` when checking the private HTTP setup. Install the required Playwright browsers with `node frontend/node_modules/playwright-core/cli.js install chromium firefox webkit`. [Playwright browser setup](https://playwright.dev/docs/browsers)
 
 ### Follow one ticket through the code
 
@@ -98,7 +168,7 @@ Run from the project root. The host has Git 2.98.0, Docker client 29.10.2, stand
 ```sh
 python3.14 -m venv .venv
 python3 scripts/init_env.py
-docker-compose --profile bootstrap config -q
+docker compose --profile bootstrap config -q
 bash -n scripts/bootstrap.sh
 .venv/bin/python -m compileall -q scripts
 .venv/bin/python -m unittest discover -s scripts -v
@@ -106,65 +176,16 @@ bash -n scripts/bootstrap.sh
 
 Keep .env private. The generator creates independent random values with mode 0600 and refuses replacement. Never share expanded Compose config, process listings during setup, site configs or tokens. Keep the same credentials when reusing volumes. Database setup runs on first initialization only.
 
-## Alternative Docker procedure · unverified
-
-Use a disposable local Docker project. Check that Docker reports a **server**, that the host ports are available and that DNS works before trying setup. Use a unique Compose project name for independent volumes on another checkout. The host port must be free before starting a second web instance.
-
-```sh
-docker version
-docker-compose version
-ss -ltn
-docker-compose run --rm -T setup < scripts/bootstrap.sh
-docker-compose up -d web worker scheduler
-docker-compose ps
-docker-compose exec web bash -c 'cd frappe-bench && bench version && bench --site campus.localhost list-apps'
-docker-compose exec web bash -c 'cd frappe-bench && for app in frappe helpdesk telephony; do git -C apps/$app rev-parse HEAD; done'
-docker-compose exec db mariadb --version
-docker-compose exec redis redis-server --version
-docker image inspect --format '{{json .RepoDigests}}' frappe/bench:latest mariadb:11.8 redis:7-alpine
-curl -fsS -H 'Host: campus.localhost' http://127.0.0.1:8082/api/method/ping
-```
-
-Expect pong and four apps including Campus Ops. Bootstrap checks the native-verified Framework, Helpdesk and Telephony revisions. The Bench base image is provisional and must pass the Python 3.14 and Node 24 checks. Record image digests when the Compose runtime is verified.
-
-MariaDB 11.8 initializes campus_auth for the matching Django user. Bench provisions separate credentials for its own site. Verify each user's grants privately before accepting M0. DB and Redis stay inside Compose. Web, worker and scheduler share the Bench home volume including code, environment, site files and private storage. The Bench web process publishes a loopback port. The application profile also exposes Django and Vite on loopback. The site uses campus.localhost for local routing. The bootstrap sets mail mute and leaves other built-in statuses intact.
-
-### Inspect before applying fixtures
-
-```sh
-docker-compose exec -T web bash -ec 'cd frappe-bench/sites && ../env/bin/python -' < scripts/configure_site.py
-```
-
-Check subject, description, raised_by, contact requirements, type naming and status fields against installed metadata. Stop if the installed version requires extra contact mapping. Then run the following twice, checking the same records remain after the second run.
-
-```sh
-docker-compose exec -T web bash -ec 'cd frappe-bench/sites && ../env/bin/python - --apply' < scripts/configure_site.py
-```
-
-The patch checks Open and Resolved, adds or enables In Progress in the Open category, selects Open as the creation default and creates Academic Systems and Campus Network. Check [status settings](https://docs.frappe.io/helpdesk/ticket-status) for any SLA overrides. Review unexpected schema or category differences before changing existing configuration.
-
-### Private smoke test
-
-In local Desk at http://campus.localhost:8082 sign in as Administrator using the generated admin password. Create campus-api@example.com without a welcome email. Assign only the built-in Agent role and verify there is no manager or ticket delete access. Generate API keys on that user's record. Enter the key and secret privately in .env as unquoted FRAPPE_API_KEY and FRAPPE_API_SECRET. Never use Administrator keys or a Vite variable.
-
-```sh
-.venv/bin/python scripts/smoke.py
-.venv/bin/python scripts/smoke.py
-docker-compose stop
-```
-
-Require a **created** result then **reused** with the same ID. Check the ticket in Desk before stopping services. Verify Open, Academic Systems, student01@example.com, description and contact. The script checks identity, looks up one fixed fictional subject, omits status to exercise the default, reads by ID and repeats the GET without a token or cookies. Only guest 401, 403 or 404 passes. Run serially. Subject lookup is only a disposable seed convenience. Concurrent submission protection belongs to the application. After an uncertain write inspect the site before retrying. Stop preserves volumes. Use `docker-compose up -d web worker scheduler` to resume.
-
 ## Reviewer setup
 
-Clone the private repository with your authorized GitHub account, then follow [Run Campus Helpdesk locally](#run-campus-helpdesk-locally).
+Clone the private repository with your authorized GitHub account, then follow the [Docker setup](#run-with-docker-on-windows-macos-or-linux) or the [native Fedora setup](#run-campus-helpdesk-locally).
 
 ```sh
 git clone https://github.com/Ayush-0117/Campus-HelpDesk.git
 cd Campus-HelpDesk
 ```
 
-The native clean-clone rehearsal used checksum-verified cached archives and fresh databases, site credentials and package environments. The seeded workflow, Chrome check, rollback and bounded Frappe outage passed. See the [commands and observed results](docs/PROGRESS.md#m6-native-clean-clone-rehearsal). Docker Compose configuration passed validation. The daemon denied access for the Docker runtime and resource checks.
+The native clean-clone rehearsal used checksum-verified cached archives and fresh databases, site credentials and package environments. The seeded workflow, Chrome check, rollback and bounded Frappe outage passed. See the [commands and observed results](docs/PROGRESS.md#m6-native-clean-clone-rehearsal).
 
 ## Manual reviewer checklist
 
@@ -214,12 +235,34 @@ bash scripts/supplement/backup.sh
 bash scripts/supplement/check_restore.sh <protected-backup-directory>
 ~~~
 
-### Full Compose profile
+## Private HTTPS staging
 
-On a host with Docker daemon access, run the Bench setup step above first. Transfer the dedicated Agent values from the site's private m0.env to the root owner-only .env without printing them. Set FRAPPE_TIME_ZONE to the Frappe site timezone, then run the application profile.
+Use the staging override with a **separate Compose project**, a separate private environment file with generated credentials, and a loopback-only TLS certificate trusted by your browser. Set `CAMPUS_TLS_DIR` in that environment file to an absolute directory containing `cert.pem` and `key.pem` for `CAMPUS_STAGING_HOST` (default `localhost`). The certificate may be signed by your organization's internal CA. The `!override` tags require Docker Compose 2.24.4 or later. [Docker Compose documentation](https://docs.docker.com/desktop/features/vmm/performance-checks/compose-startup/)
 
-~~~sh
-docker-compose --profile application up -d --build
-~~~
+Keep `db` running in the same staging project after the `setup` command. The migration command uses `--no-deps` and expects that database to be available.
 
-The bootstrap checks the same upstream revisions as the native environment. The Bench image must satisfy its Python 3.14 and Node 24 checks. Compose configuration was validated. The local Docker daemon socket denied access during runtime verification.
+```sh
+docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile bootstrap build setup
+docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile bootstrap run --rm -T setup
+docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile staging build django edge
+docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile staging run --rm -T --no-deps django python manage.py migrate --noinput
+docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile staging up -d
+```
+
+With the dependencies bootstrapped, create the staging administrator explicitly with `docker compose ... --profile staging exec django python manage.py createsuperuser`, using the same environment, project and Compose files. Open `https://localhost:8443/admin/` or the configured staging host. The staging web command skips demo seeding. Roster self-signup is disabled in this profile until a campus-approved way to verify identity is selected. The original local demo still uses roster signup with fictional data.
+
+Caddy is the only published service. It serves collected static assets and forwards browser requests to Django using the same origin. It supplies the trusted HTTPS scheme and overwrites the client-address header. Gunicorn serves Django and Frappe. The rate limits share Redis across Django workers. The Django health probe checks MariaDB and makes an authenticated Frappe read using the private Agent file. `check --deploy` is run with the staging settings. HSTS subdomain and preload options depend on campus domain policy.
+
+[OpenAPI browser contract](docs/openapi.yaml) covers both API namespaces, session/CSRF headers, replay and common errors. The previous-submission lookup is scoped to the signed-in creator. The report form saves only the pending operation UUID under its signed-in account in browser session storage. Reloading preserves the lookup key in the same tab. The form can recover the ticket ID, and pending image files must be reselected after reload. Search inputs wait 300 ms before applying text to the URL.
+
+Run the complete browser suite against the compiled entries using the disposable native stack below. This tests compiled assets with the existing native test server. Use the HTTPS staging profile to validate the production edge and runtime separately.
+
+```sh
+npm run build --prefix frontend
+CAMPUS_COMPILED=1 CAMPUS_RUNTIME=runtime-m2-verify CAMPUS_WEB_WORKERS=2 bash scripts/m1/run.sh -- bash -ec '
+    .venv/bin/python backend/manage.py import_campus_roster scripts/fixtures/demo-campus-roster.csv
+    .venv/bin/python scripts/m1/check_live.py
+    npm run test:browser --prefix frontend
+    CAMPUS_VERIFY_OUTAGE=1 .venv/bin/python scripts/m2/check_live.py
+'
+```

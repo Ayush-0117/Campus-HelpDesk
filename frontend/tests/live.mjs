@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { chromium, devices, firefox, webkit } from "playwright-core";
 
-const origin = "http://127.0.0.1:8080";
+const origin = process.env.CAMPUS_TEST_ORIGIN || "http://127.0.0.1:8080";
 const passwords = JSON.parse(await readFile(process.env.CAMPUS_DEMO_CREDENTIAL_FILE, "utf8"));
-const browser = await chromium.launch({
-  executablePath: process.env.CAMPUS_CHROME || "/usr/bin/google-chrome",
-});
+const browserName = process.env.CAMPUS_TEST_BROWSER || "chromium";
+const engine = { chromium, firefox, webkit }[browserName];
+assert.ok(engine, "Choose chromium, firefox, or webkit for CAMPUS_TEST_BROWSER");
+const deviceName = process.env.CAMPUS_TEST_DEVICE;
+const device = deviceName ? devices[deviceName] : {};
+assert.ok(device, `Unknown Playwright device ${deviceName}`);
+const { defaultBrowserType, ...deviceOptions } = device;
+assert.ok(!defaultBrowserType || defaultBrowserType === browserName, `${deviceName} requires ${defaultBrowserType}`);
+const systemChrome = "/usr/bin/google-chrome";
+const chromePath = process.env.CAMPUS_CHROME || (existsSync(systemChrome) ? systemChrome : undefined);
+const browser = await engine.launch(browserName === "chromium" && chromePath ? { executablePath: chromePath } : {});
 
 async function login(page, user, heading = "My tickets") {
   await page.goto(`${origin}/tickets`);
@@ -18,10 +27,13 @@ async function login(page, user, heading = "My tickets") {
 }
 
 try {
-  const first = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  const first = await browser.newPage({ viewport: { width: 390, height: 844 }, ...deviceOptions, reducedMotion: "reduce" });
   const appRequests = [];
   first.on("request", (request) => appRequests.push(new URL(request.url())));
   await login(first, "student01");
+  if (process.env.CAMPUS_TEST_INSECURE === "1") {
+    assert.equal(await first.evaluate(() => window.isSecureContext), false);
+  }
   assert.ok(await first.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches));
   await first.keyboard.press("Tab");
   const skipLink = first.getByRole("link", {name:"Skip to content"});
@@ -29,10 +41,19 @@ try {
   await skipLink.focus();
   await first.keyboard.press("Enter");
   assert.equal(await first.evaluate(() => document.activeElement.id), "content");
+  await first.route("**/api/categories/", route => route.fulfill({
+    status: 503, json: { error: { message: "Temporarily unavailable." } },
+  }), { times: 1 });
   await first.getByRole("link", { name: "Report an issue" }).first().click();
+  await first.getByRole("heading", { name: "Report an issue", exact: true }).waitFor();
+  assert.equal(await first.title(), "Report an issue | Campus Helpdesk");
+  assert.equal(await first.evaluate(() => document.activeElement.id), "content");
   const title = `Browser exam report ${Date.now()}`;
-  await first.getByLabel("Title").fill(title);
+  await first.getByLabel("Title", { exact: true }).fill(title);
   await first.getByLabel("Description").fill("The fictional examination portal is unavailable.");
+  await first.getByRole("alert").getByText("Temporarily unavailable.").waitFor();
+  await first.getByRole("button", { name: "Try again" }).click();
+  assert.equal(await first.getByLabel("Title", { exact: true }).inputValue(), title);
   await first.getByLabel("Category").selectOption("Academic Systems");
   assert.ok(await first.getByLabel("Subtype").locator("option").count() >= 7);
   await first.getByLabel("Subtype").selectOption("Examination portal");
@@ -81,7 +102,7 @@ try {
   assert.ok(appRequests.some((url) => url.pathname === `/api/tickets/${id}/`));
   assert.ok(appRequests.every((url) => url.origin === origin));
 
-  const second = await browser.newPage();
+  const second = await browser.newPage(deviceOptions);
   await login(second, "student02");
   await second.goto(`${origin}/tickets/${id}`);
   await second.getByRole("alert").getByText("Ticket not found.").waitFor();
@@ -91,12 +112,13 @@ try {
   await first.goto(`${origin}/tickets/${id}`);
   await first.getByText("Created · Open").waitFor();
   assert.equal(await first.getByRole("button", { name: "Start work" }).count(), 0);
-  const support = await browser.newPage();
+  const support = await browser.newPage(deviceOptions);
   support.on("request", (request) => appRequests.push(new URL(request.url())));
   await login(support, "support01");
   await support.goto(`${origin}/tickets/${id}`);
   await support.getByRole("button", { name: "Start work" }).click();
   await support.getByText("Open → In Progress").waitFor();
+  await support.locator('.status[data-tone="info"]').filter({ hasText: /^In Progress$/ }).waitFor();
   await support.getByLabel("Resolution note").fill("   ");
   await support.getByRole("button", { name: "Resolve ticket" }).click();
   await support.getByRole("alert").getByText("Enter a resolution note.").waitFor();
@@ -111,11 +133,12 @@ try {
   assert.ok(appRequests.every((url) => url.origin === origin));
 
   await first.getByRole("link", { name: "Report an issue" }).first().click();
+  await first.getByRole("heading", { name: "Report an issue", exact: true }).waitFor();
   const category = first.locator('select[name="category"]');
   await category.selectOption("Other");
   assert.ok(await category.locator("option").count() >= 10);
   await first.getByLabel("Other category name").fill("Research equipment booking");
-  await first.getByLabel("Title").fill(`Other report ${Date.now()}`);
+  await first.getByLabel("Title", { exact: true }).fill(`Other report ${Date.now()}`);
   await first.getByLabel("Description").fill("The fictional equipment booking page shows an error.");
   await first.getByLabel("Subtype").selectOption("Error message");
   await first.getByRole("button", { name: "Submit ticket" }).click();
@@ -138,7 +161,14 @@ try {
   assert.ok(appRequests.every((url) => url.origin === origin));
   await support.goto(`${origin}/support`);
   await support.getByRole("heading", {name:"Priority work queue"}).waitFor();
-  await support.getByRole("link",{name:"Publications",exact:true}).click();
+  assert.ok(await support.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  const supportMenu = support.getByRole("navigation", {name:"Main navigation"});
+  assert.equal(await supportMenu.getByRole("link").count(), 4);
+  for (const label of ["My tickets", "Notices", "Reports", "Report an issue"]) {
+    const link = supportMenu.getByRole("link", {name:label, exact:true});
+    assert.equal(await link.locator(".menu-icon[aria-hidden=true]").count(), 1);
+  }
+  await support.goto(`${origin}/support/publications`);
   await support.getByRole("link",{name:"Create draft"}).click();
   const headline = `Browser maintenance ${Date.now()}`;
   await support.getByLabel("Headline").fill(headline);
@@ -156,6 +186,21 @@ try {
   await first.goto(`${origin}/tickets/${id}`);
   await first.getByRole("link",{name:"Create follow-up"}).click();
   await first.getByText(`Follow-up to resolved ticket ${id}`).waitFor();
+  const recoveredTitle = `Recoverable follow-up ${Date.now()}`;
+  await first.getByLabel("Title", { exact: true }).fill(recoveredTitle);
+  await first.getByLabel("Description").fill("Fictional follow-up with a lost response.");
+  await first.getByLabel("Category").selectOption("Academic Systems");
+  await first.route("**/api/tickets/", async (route) => {
+    const committed = await route.fetch();
+    assert.equal(committed.status(), 201);
+    await route.fulfill({status: 504, json: {error: {message: "Response interrupted."}}});
+  }, { times: 1 });
+  await first.getByRole("button", {name:"Submit ticket"}).click();
+  await first.getByRole("alert").getByText("Response interrupted.").waitFor();
+  await first.reload();
+  await first.getByRole("button", {name:"Check previous submission"}).click();
+  await first.getByRole("link", {name:"Open ticket"}).click();
+  await first.getByRole("heading", {name:recoveredTitle}).waitFor();
   await first.getByRole("button", { name: "Sign out" }).click();
   await first.waitForURL("**/accounts/login/**");
   const loggedOut = await first.request.get(`${origin}/api/tickets/`);
@@ -163,7 +208,122 @@ try {
   await second.context().clearCookies({name:"sessionid"});
   await second.evaluate(() => window.dispatchEvent(new Event("focus")));
   await second.waitForURL("**/accounts/login/**");
-  console.log("Chrome verified private reporting, status and history, incident confirmation, priority changes, and one-origin access");
+
+  const staff = await browser.newPage(deviceOptions);
+  await login(staff, "staff01");
+  await staff.goto(`${origin}/admin/`);
+  await staff.waitForURL("**/admin/login/**");
+  const admin = await browser.newPage(deviceOptions);
+  const adminRequests = [];
+  admin.on("request", request => adminRequests.push(new URL(request.url()).pathname));
+  await admin.goto(`${origin}/admin/`);
+  await admin.locator('[name="username"]').fill("admin01@example.com");
+  await admin.locator('[name="password"]').fill(passwords.admin01);
+  await admin.getByRole("button", {name:/^Log in/}).click();
+  await admin.getByRole("heading", {name:"Overview", exact:true}).waitFor();
+  await admin.locator("#overview-status").getByText(/Checked at/).waitFor();
+  const overview = await (await admin.request.get(`${origin}/admin/api/support/dashboard/`)).json();
+  assert.equal(await admin.locator("[data-count]").count(), 4);
+  assert.ok(overview.recent_incidents.length > 0 && overview.recent_incidents.length <= 4);
+  assert.equal(await admin.locator("#recent-incidents li").count(), overview.recent_incidents.length);
+  assert.equal(await admin.locator('[data-count="urgent_incidents"]').innerText(), overview.urgent_incidents.toLocaleString());
+  assert.equal(await admin.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--campus-purple").trim()), "#7c3aed");
+  assert.equal(await support.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--campus-blue").trim()), "#2563eb");
+  assert.ok(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  assert.equal(await admin.locator("#resolution-activity li").count(), 7);
+  assert.equal(overview.activity.at(-1).resolved, overview.resolved_today);
+  const adminOps = `${origin}/admin/support/tickets`;
+  for (const member of [first, staff, support]) {
+    assert.equal((await member.request.get(`${origin}/admin/api/support/tickets/`)).status(), 403);
+  }
+  const denied = await staff.request.get(adminOps, { maxRedirects: 0 });
+  assert.equal(denied.status(), 302);
+  assert.match(denied.headers().location, /admin\/login/);
+  assert.equal((await admin.request.post(`${origin}/admin/api/support/refresh/`, {data:{}})).status(), 403);
+  const operationsNav = admin.getByRole("navigation", {name:"Helpdesk operations"});
+  const accountFooter = admin.getByRole("contentinfo", {name:"Admin account"});
+  await operationsNav.locator('[aria-current="page"]').getByText("Overview").waitFor();
+  assert.equal(await admin.locator("#nav-sidebar").count(), 0);
+  await accountFooter.getByText("admin01@example.com", {exact:true}).waitFor();
+  assert.equal((await admin.request.get(await accountFooter.getByRole("link", {name:"Change password"}).evaluate(link => link.href))).status(), 200);
+  const layout = await admin.locator(".campus-overview").boundingBox();
+  const headerTypography = () => admin.locator("#header-inner h1").evaluate(node => {
+    const style = getComputedStyle(node);
+    return [style.fontFamily, style.fontSize];
+  });
+  const overviewTypography = await headerTypography();
+  await admin.locator("#header-inner").getByText("Welcome Campus Admin", {exact:true}).waitFor();
+  await operationsNav.getByRole("link", {name:"Tickets",exact:true}).click();
+  await admin.waitForURL("**/admin/support/tickets");
+  await admin.getByRole("heading", {name:"Support tickets",exact:true}).waitFor();
+  const workspaceDocument = await admin.locator("body").evaluateHandle(node => node);
+  for (const [label, heading] of [
+    ["Duplicates", "Review queue"], ["Incidents", "Incidents"], ["Notices", "Publications"],
+    ["Reports", "Publications"], ["Tickets", "Support tickets"],
+  ]) {
+    await operationsNav.getByRole("link", {name:label,exact:true}).click();
+    await admin.getByRole("heading", {name:heading,exact:true}).waitFor();
+    await admin.locator("#header-inner").getByText("Welcome Campus Admin", {exact:true}).waitFor();
+    assert.equal(await admin.locator("#nav-sidebar").count(), 0);
+    const menuBox = await operationsNav.boundingBox();
+    const contentBox = await admin.locator("#workspace-content").boundingBox();
+    const footerBox = await accountFooter.boundingBox();
+    assert.ok(contentBox.y >= menuBox.y + menuBox.height);
+    assert.ok(footerBox.y >= contentBox.y + contentBox.height);
+    assert.ok(await workspaceDocument.evaluate(node => node === document.body));
+    assert.deepEqual(await headerTypography(), overviewTypography);
+    await operationsNav.locator('[aria-current="page"]').getByText(label, {exact:false}).waitFor();
+    const currentLayout = await admin.locator(".campus-overview").boundingBox();
+    assert.ok(Math.abs(currentLayout.x - layout.x) <= 16 && Math.abs(currentLayout.width - layout.width) <= 16);
+    assert.ok(await admin.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  }
+  await workspaceDocument.dispose();
+  await admin.reload();
+  await admin.getByRole("heading", {name:"Support tickets",exact:true}).waitFor();
+  await operationsNav.locator('[aria-current="page"]').getByText("Tickets").waitFor();
+  const refreshed = admin.waitForResponse(response =>
+    response.request().method() === "POST" && new URL(response.url()).pathname === "/admin/api/support/refresh/");
+  await admin.getByRole("button", {name:"Refresh priority"}).click();
+  const refreshResponse = await refreshed;
+  assert.equal(refreshResponse.status(), 200);
+  assert.ok((await refreshResponse.request().allHeaders())["x-csrftoken"]);
+  await admin.getByRole("link", {name:title,exact:true}).click();
+  await admin.waitForURL(`**/admin/tickets/${id}`);
+  await admin.getByRole("heading", {name:title,exact:true}).waitFor();
+  await admin.getByRole("list", {name:"Ticket history"}).getByText("Restored the fictional exam portal.").waitFor();
+  const adminImage = admin.getByRole("img", {name:"Image 1",exact:true});
+  await adminImage.waitFor();
+  assert.match(await adminImage.getAttribute("src"), /^\/admin\/api\//);
+  assert.ok(adminRequests.some(path => path.startsWith("/admin/api/support/tickets/")));
+  assert.ok(adminRequests.every(path => !path.startsWith("/api/")));
+  await admin.goto(`${origin}/admin/`);
+  await admin.getByRole("link", {name:/Campus roster/}).click();
+  await admin.waitForURL("**/admin/accounts/campusenrollment/**");
+  await admin.getByRole("columnheader", {name:/Campus ID/i}).waitFor();
+  await admin.goto(`${origin}/admin/`);
+  await admin.getByRole("link", {name:/Manage accounts/}).click();
+  await admin.waitForURL("**/admin/accounts/user/**");
+  await admin.goto(`${origin}/admin/accounts/user/?q=student01`);
+  await admin.getByText("student01@example.com", {exact:true}).waitFor();
+  assert.equal(await admin.locator("#nav-sidebar").count(), 0);
+  await accountFooter.getByRole("link", {name:"Admin overview"}).waitFor();
+  for (const path of ["me/", "support/tickets/", `tickets/${id}/files/`]) {
+    const denied = await admin.request.get(`${origin}/api/${path}`);
+    assert.equal(denied.status(), 403);
+    assert.equal((await denied.json()).error.code, "admin_workspace_required");
+  }
+  await admin.goto(`${origin}/support`);
+  await admin.waitForURL("**/admin/");
+  await admin.getByRole("heading", {name:"Overview", exact:true}).waitFor();
+  const logout = admin.waitForResponse(response =>
+    new URL(response.url()).pathname === "/admin/logout/" && response.request().method() === "POST");
+  await accountFooter.getByRole("button", {name:"Sign out", exact:true}).click();
+  const loggedOutAdmin = await logout;
+  assert.equal(loggedOutAdmin.status(), 302);
+  await admin.waitForURL("**/admin/login/");
+  assert.equal((await admin.request.get(`${origin}/admin/api/me/`)).status(), 403);
+  const profile = deviceName || "390 px requester viewport";
+  console.log(`${browserName} ${browser.version()} (${profile}) verified reporting, history, incidents, priority, role navigation, and one-origin access`);
 } finally {
   await browser.close();
 }

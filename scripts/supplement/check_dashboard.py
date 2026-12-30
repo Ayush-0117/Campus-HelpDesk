@@ -15,6 +15,13 @@ def order(row):
 assert page+next_page==sorted(page+next_page,key=order)
 for r in page+next_page:
     assert r["kind"] != "ticket" or not r["incident"]
-filt=send(support,"GET","support/queue/?priority=Urgent")["items"]
-assert all(r["priority"]=="Urgent" for r in filt)
-print("Live dashboard counts, bounded refresh, global order across two pages, priority filter and requester denial passed.")
+urgent_count, page_number = 0, 1
+while True:
+    urgent_page = send(support, "GET", f"support/queue/?priority=Urgent&page_size=100&page={page_number}")
+    assert all(row["priority"] == "Urgent" for row in urgent_page["items"])
+    urgent_count += len(urgent_page["items"])
+    if not urgent_page["has_more"]:
+        break
+    page_number += 1
+assert send(support, "GET", "support/dashboard/")["urgent_work"] == urgent_count
+print("Live dashboard counts, bounded refresh, global order across two pages, urgent queue total and requester denial passed.")

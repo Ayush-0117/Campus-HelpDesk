@@ -1,14 +1,10 @@
 name: campus-m0
 x-bench: &bench
-  image: frappe/bench:latest
+  image: campus-helpdesk-bench:local
   working_dir: /home/frappe
   environment:
     PYTHONPATH: /project/frappe_extension
-  volumes:
-    - bench-home:/home/frappe
-    - ./frappe_extension:/project/frappe_extension:ro
-    - ./scripts:/project/scripts:ro
-    - ./backend/tickets/catalog.py:/project/backend/tickets/catalog.py:ro
+  volumes: [bench-home:/home/frappe]
   depends_on:
     db:
       condition: service_healthy
@@ -17,7 +13,7 @@ x-bench: &bench
 
 services:
   db:
-    image: mariadb:11.8
+    image: docker.io/library/mariadb:11.8
     command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_unicode_ci, --skip-character-set-client-handshake, --innodb-snapshot-isolation=OFF]
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?generate .env}
@@ -32,7 +28,7 @@ services:
       timeout: 5s
       retries: 30
   redis:
-    image: redis:7-alpine
+    image: docker.io/library/redis:7-alpine
     healthcheck:
       test: [CMD, redis-cli, ping]
       interval: 5s
@@ -41,15 +37,24 @@ services:
   setup:
     <<: *bench
     profiles: [bootstrap]
+    build:
+      context: .
+      dockerfile: scripts/bench.Dockerfile
+    volumes: [bench-home:/home/frappe, frappe-integration:/var/lib/campus-frappe]
     environment:
       PYTHONPATH: /project/frappe_extension
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?generate .env}
       FRAPPE_ADMIN_PASSWORD: ${FRAPPE_ADMIN_PASSWORD:?generate .env}
-    command: [bash, -se]
+      CAMPUS_FRAPPE_HANDOFF: /var/lib/campus-frappe
+    command: [bash, /project/scripts/bootstrap.sh]
   web:
     <<: *bench
-    ports: ["127.0.0.1:8082:8000"]
     command: [bash, -ec, "cd frappe-bench && exec bench serve --port 8000 --noreload"]
+    healthcheck:
+      test: [CMD, curl, -fsS, -H, "Host: campus.localhost", "http://127.0.0.1:8000/api/method/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
   worker:
     <<: *bench
     command: [bash, -ec, "cd frappe-bench && exec bench worker --queue short,default,long"]
@@ -61,12 +66,12 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      target: demo
     depends_on:
       db:
         condition: service_healthy
       web:
-        condition: service_started
-    ports: ["127.0.0.1:8081:8081"]
+        condition: service_healthy
     environment:
       DB_HOST: db
       DB_PORT: 3306
@@ -74,28 +79,39 @@ services:
       DB_USER: campus_auth
       DB_PASSWORD: ${DB_PASSWORD:?generate .env}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?generate .env}
+      CAMPUS_BIND_IP: ${CAMPUS_BIND_IP:-127.0.0.1}
       FRAPPE_BASE_URL: http://web:8000
       FRAPPE_SITE_NAME: campus.localhost
-      FRAPPE_TIME_ZONE: ${FRAPPE_TIME_ZONE:-UTC}
+      FRAPPE_TIME_ZONE: ${FRAPPE_TIME_ZONE:-}
       FRAPPE_API_KEY: ${FRAPPE_API_KEY:-}
       FRAPPE_API_SECRET: ${FRAPPE_API_SECRET:-}
-    volumes: [demo-accounts:/var/lib/campus]
+      FRAPPE_CREDENTIAL_FILE: /var/lib/campus-frappe/m0.env
+    volumes: [demo-accounts:/var/lib/campus, frappe-integration:/var/lib/campus-frappe:ro]
     command:
       - sh
       - -ec
       - |
-        test -n "$$FRAPPE_API_KEY" && test -n "$$FRAPPE_API_SECRET" || { echo 'Supply the private integration credential'; exit 1; }
+        test -r "$$FRAPPE_CREDENTIAL_FILE" || { echo 'Run the Compose setup service first.'; exit 1; }
+        export FRAPPE_TIME_ZONE="$${FRAPPE_TIME_ZONE:-$$(cat /var/lib/campus-frappe/timezone)}"
         python backend/manage.py migrate --noinput
         python backend/manage.py seed_demo_accounts /var/lib/campus/demo-accounts.json --simple-passwords
         exec python backend/manage.py runserver 0.0.0.0:8081 --noreload --insecure
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8081/accounts/login/', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
   frontend:
     profiles: [application]
     build: ./frontend
     environment:
       DJANGO_PROXY_TARGET: http://django:8081
-    depends_on: [django]
-    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      django:
+        condition: service_healthy
+    ports: ["${CAMPUS_BIND_IP:-127.0.0.1}:${CAMPUS_PORT:-8080}:8080"]
 volumes:
   demo-accounts:
   bench-home:
   db-data:
+  frappe-integration:

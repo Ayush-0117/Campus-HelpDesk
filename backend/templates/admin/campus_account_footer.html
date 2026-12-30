@@ -1,0 +1,26 @@
+{% if has_permission and not is_popup %}
+  <footer class="campus-admin-footer px-4" aria-label="Admin account">
+    <div class="container mx-auto">
+      <div class="campus-admin-footer-row">
+        <div class="campus-admin-identity">
+          <strong>{{ request.user.get_full_name|default:request.user.get_username }}</strong>
+          {% if request.user.email and request.user.get_full_name %}
+            <span>{{ request.user.email }}</span>
+          {% endif %}
+        </div>
+        <div class="campus-admin-actions">
+          {% url 'admin:index' as overview_url %}
+          {% if not show_operations and request.path != overview_url %}
+            <a href="{{ overview_url }}">Admin overview</a>
+          {% endif %}
+          <a href="{% url 'admin:password_change' %}">Change password</a>
+          <form method="post" action="{% url 'admin:logout' %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'admin:login' %}">
+            <button type="submit">Sign out</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </footer>
+{% endif %}

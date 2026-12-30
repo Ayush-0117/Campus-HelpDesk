@@ -8,6 +8,12 @@ def group_names(user):
     return set(user.groups.values_list("name", flat=True))
 
 
+def uses_admin_workspace(user):
+    return user.is_authenticated and (
+        user.is_staff or user.is_superuser or "Admin" in group_names(user)
+    )
+
+
 def can_read_all(user):
     return user.is_superuser or bool(group_names(user) & {"Support", "Admin"})
 

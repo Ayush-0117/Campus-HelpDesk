@@ -28,18 +28,24 @@ def send(session, method, path, expected, **kwargs):
     response = session.request(method, ORIGIN + path, timeout=24, allow_redirects=False, **kwargs)
     assert response.status_code == expected, (method, path, expected, response.status_code)
     if response.headers.get("Content-Type", "").startswith("application/json"):
-        return response.json()
+        body = response.json()
+        if path.startswith(("/api/", "/admin/api/")) and expected >= 400:
+            assert body["request_id"] == response.headers["X-Request-ID"]
+            assert body["error"]["code"] and body["error"]["message"]
+        return body
     return response
 
 
 def login(name):
     session = new_session()
-    send(session, "GET", "/accounts/login/", 200)
+    path = "/admin/login/" if name == "admin01" else "/accounts/login/"
+    send(session, "GET", path, 200)
     token = session.cookies["csrftoken"]
-    send(session, "POST", "/accounts/login/", 302, headers={"Origin": ORIGIN}, data={
+    send(session, "POST", path, 302, headers={"Origin": ORIGIN}, data={
         "username": f"{name}@example.com", "password": PASSWORDS[name], "csrfmiddlewaretoken": token,
     })
-    identity = send(session, "GET", "/api/me/", 200)
+    identity_path = "/admin/api/me/" if name == "admin01" else "/api/me/"
+    identity = send(session, "GET", identity_path, 200)
     assert identity["email"] == f"{name}@example.com"
     return session, identity
 
@@ -72,12 +78,26 @@ assert admin_identity["capabilities"] == {"read_all_tickets": True, "admin": Tru
 send(support, "GET", "/admin/", 302)
 send(admin, "GET", "/admin/accounts/user/", 200)
 
+send(support, "GET", "/admin/api/support/tickets/", 403)
+send(admin, "GET", "/api/me/", 403)
+send(student, "GET", "/api/unknown/", 404)
+send(student, "POST", TICKETS, 413, data=b" " * (128 * 1024 + 1),
+     headers={"Content-Type": "application/json", "Origin": ORIGIN, "X-CSRFToken": student.cookies["csrftoken"]})
+
 marker = uuid4().hex[:10]
 payload = {
     "title": f"Exam portal issue {marker}", "description": "Sign-in fails.\nDisplayed: <unavailable> & retry.",
     "category": "Academic Systems", "subcategory": "Examination portal",
     "requester_email": owner["email"],
 }
+recovery_key = uuid4()
+recovery_header = {"Idempotency-Key": str(recovery_key)}
+recovery_path = "/api/tickets/submission/"
+send(student, "GET", recovery_path, 404, headers=recovery_header)
+recovery_ticket = create(student, payload | {"title": f"Recoverable report {marker}"}, recovery_key)
+assert send(student, "GET", recovery_path, 200, headers=recovery_header) == {"id": recovery_ticket["id"]}
+send(second, "GET", recovery_path, 404, headers=recovery_header)
+
 baseline = send(student, "GET", TICKETS + "?page_size=100", 200)
 for bad in (
     {field: value for field, value in payload.items() if field != "title"},
@@ -113,7 +133,8 @@ assert not any(field.startswith("custom_") for field in detail)
 send(second, "GET", ticket_path, 404)
 send(staff, "GET", ticket_path, 404)
 send(support, "GET", ticket_path, 200)
-send(admin, "GET", ticket_path, 200)
+send(admin, "GET", ticket_path, 403)
+send(admin, "GET", "/admin" + ticket_path, 200)
 send(second, "GET", TICKETS + "?filters=unrestricted", 400)
 peer_ticket = create(second, payload | {"requester_email": peer["email"]}, key)
 assert peer_ticket["id"] != created["id"]

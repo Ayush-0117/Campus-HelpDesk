@@ -11,6 +11,8 @@ import requests
 
 ORIGIN = "http://127.0.0.1:8080"
 ROOT = Path(__file__).resolve().parents[2]
+credentials = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve()
+assert credentials.parents[4].name in {"runtime-m3-verify", "runtime-fix-verify"}, "Use a disposable M3 runtime."
 PASSWORDS = json.loads(Path(os.environ["CAMPUS_DEMO_CREDENTIAL_FILE"]).read_text())
 
 
@@ -133,8 +135,6 @@ assert send(support, "GET", path)["saved_priority"]["reporter_count"] == 1
 assert send(second, "GET", f"tickets/{c}/history/") == original_history
 print("Verified explicit confirmation, durable replay, one row per incident, membership and unchanged private history.")
 
-runtime = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve().parents[4]
-assert runtime.name == "runtime-m3-verify", "Use the disposable M3 runtime."
 new_agent = subprocess.check_output([
     str(ROOT / ".venv/bin/python"), str(ROOT / "backend/manage.py"), "shell", "-c",
     "from accounts.models import User; from django.contrib.auth.models import Group; "
@@ -156,7 +156,6 @@ send(support, "PATCH", path, data={"expected_revision": 5, "override": None})
 assert send(support, "GET", path)["priority"]["override"] is None
 send(support, "PATCH", path, data={"expected_revision": 6})
 
-credentials = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve()
 script = """
 import json, sys, frappe
 inc, a, b, c, actor, previous, current = sys.argv[1:]

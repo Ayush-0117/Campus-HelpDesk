@@ -1,7 +1,9 @@
 import axios from "axios";
 
+export const adminWorkspace = document.getElementById("root")?.dataset.workspace === "admin";
+
 export const api = axios.create({
-  baseURL: "/api/",
+  baseURL: adminWorkspace ? "/admin/api/" : "/api/",
   timeout: 26000,
   xsrfCookieName: "csrftoken",
   xsrfHeaderName: "X-CSRFToken",

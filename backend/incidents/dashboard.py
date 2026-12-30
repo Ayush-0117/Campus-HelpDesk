@@ -67,6 +67,19 @@ def refresh_page(client, user, now, options):
     return {"refreshed": updated}
 
 
+def activity_days(midnight, site_tz):
+    days = []
+    for offset in range(-6, 1):
+        start = midnight + timedelta(days=offset)
+        end = start + timedelta(days=1)
+        days.append({
+            "day": start.date().isoformat(),
+            "start": start.astimezone(site_tz).replace(tzinfo=None).isoformat(" "),
+            "end": end.astimezone(site_tz).replace(tzinfo=None).isoformat(" "),
+        })
+    return days
+
+
 @api_view(["GET", "POST"])
 @permission_classes([SupportAccess])
 def dashboard(request, mode):
@@ -78,9 +91,11 @@ def dashboard(request, mode):
     midnight = datetime.combine(now.astimezone(ZoneInfo("Asia/Kolkata")).date(), time(), ZoneInfo("Asia/Kolkata"))
     options = {"mode": mode, "offset_seconds": int(now.astimezone(site_tz).utcoffset().total_seconds())}
     with FrappeClient() as client:
-        if mode == "summary":
+        if mode in ("summary", "admin_summary"):
             for key, value in (("start_day", midnight), ("end_day", midnight+timedelta(days=1))):
                 options[key] = value.astimezone(site_tz).replace(tzinfo=None).isoformat(" ")
+            if mode == "admin_summary":
+                options["activity_days"] = activity_days(midnight, site_tz)
             return Response({**client.dashboard(options), "as_of": now.isoformat(), "timezone": "Asia/Kolkata"})
         if mode == "refresh":
             return Response(refresh_page(client, request.user, now, options))

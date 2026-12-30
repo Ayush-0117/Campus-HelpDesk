@@ -1,3 +1,4 @@
+from django.http import JsonResponse
 from rest_framework import exceptions
 from rest_framework.views import exception_handler
 
@@ -37,27 +38,44 @@ class WorkflowConflict(exceptions.APIException):
         super().__init__()
 
 
+STATUS_ERRORS = {
+    400: ("INVALID_INPUT", "Check the submitted data."),
+    401: ("UNAUTHENTICATED", "Sign in and try again."),
+    403: ("FORBIDDEN", "Sign in with an authorized account and refresh the page."),
+    404: ("NOT_FOUND", "Ticket not found."),
+    405: ("METHOD_NOT_ALLOWED", "This operation is unavailable."),
+    413: ("REQUEST_TOO_LARGE", "This request exceeds the allowed size."),
+    415: ("UNSUPPORTED_MEDIA_TYPE", "Use the expected format for this request."),
+    429: ("RATE_LIMITED", "Too many requests. Try again shortly."),
+    500: ("INTERNAL_ERROR", "The request could not be completed."),
+}
+
+
+def error_data(request, status, code=None, message=None):
+    default_code, default_message = STATUS_ERRORS.get(status, STATUS_ERRORS[500])
+    return {
+        "error": {"code": code or default_code, "message": message or default_message},
+        "request_id": getattr(request, "request_id", None),
+    }
+
+
+def error_response(request, status, code=None, message=None):
+    return JsonResponse(error_data(request, status, code, message), status=status)
+
+
 def api_error(exc, context):
     response = exception_handler(exc, context)
     if response is None:
         return None
-    if isinstance(exc, exceptions.ValidationError):
-        response.data = {"error": {
-            "code": "INVALID_INPUT", "message": "Check the submitted fields.", "fields": response.data,
-        }}
-        response.data["request_id"] = getattr(context.get("request"), "request_id", None)
-        return response
-    fallback = {
-        403: ("FORBIDDEN", "Sign in with an authorized account and refresh the page."),
-        404: ("NOT_FOUND", "Ticket not found."),
-        405: ("METHOD_NOT_ALLOWED", "This operation is unavailable."),
-        413: ("IMAGE_TOO_LARGE", "Each image must be 5 MB or smaller."),
-        415: ("UNSUPPORTED_MEDIA_TYPE", "Use the expected format for this request."),
-    }
-    if isinstance(exc, (FrappeUnavailable, KeyConflict, WorkflowConflict)):
-        code, message = exc.default_code, exc.default_detail
+    request = context.get("request")
+    fields = response.data if isinstance(exc, exceptions.ValidationError) else None
+    if fields is not None:
+        response.data = error_data(request, response.status_code, message="Check the submitted fields.")
+        response.data["error"]["fields"] = fields
+    elif isinstance(exc, (FrappeUnavailable, KeyConflict, WorkflowConflict)):
+        response.data = error_data(request, response.status_code, exc.default_code, exc.default_detail)
+    elif response.status_code == 413:
+        response.data = error_data(request, 413, "IMAGE_TOO_LARGE", "Each image must be 5 MB or smaller.")
     else:
-        code, message = fallback.get(response.status_code, ("REQUEST_FAILED", "The request could not be completed."))
-    response.data = {"error": {"code": code, "message": message}}
-    response.data["request_id"] = getattr(context.get("request"), "request_id", None)
+        response.data = error_data(request, response.status_code)
     return response

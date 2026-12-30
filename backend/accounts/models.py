@@ -47,3 +47,31 @@ class User(AbstractUser):
         self.email = (self.email or "").strip().lower()
         validate_email(self.email)
         super().save(*args, **kwargs)
+
+
+class CampusEnrollment(models.Model):
+    class Role(models.TextChoices):
+        STUDENT = "Student"
+        STAFF = "Staff"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    role = models.CharField(max_length=7, choices=Role.choices)
+    campus_id = models.CharField("campus ID", max_length=64)
+    email = models.EmailField(unique=True)
+    roster_verified = models.BooleanField(default=False, editable=False)
+    enrolled_user = models.OneToOneField(User, null=True, editable=False, on_delete=models.PROTECT)
+
+    class Meta:
+        verbose_name = "campus roster entry"
+        verbose_name_plural = "campus roster"
+        constraints = [
+            models.UniqueConstraint(fields=("campus_id",), name="unique_campus_id"),
+            models.CheckConstraint(condition=models.Q(role__in=("Student", "Staff")), name="campus_enrollment_role"),
+        ]
+
+    def clean(self):
+        self.campus_id = self.campus_id.strip().upper()
+        self.email = self.email.strip().lower()
+
+    def __str__(self):
+        return self.email

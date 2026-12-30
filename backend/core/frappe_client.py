@@ -2,12 +2,24 @@ import json
 from pathlib import Path
 import stat
 import re
+from time import monotonic
 from urllib.parse import quote, unquote, urlsplit
 
 from django.conf import settings
 import requests
 
 from .errors import FrappeTimeout, FrappeUnavailable
+from .http import UPSTREAM_DEADLINE
+
+
+def upstream_timeout():
+    deadline = UPSTREAM_DEADLINE.get()
+    if deadline is None:
+        return (2, 6)
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise FrappeTimeout()
+    return min(2, remaining), min(6, remaining)
 
 
 def credentials():
@@ -50,7 +62,7 @@ class FrappeClient:
     def _request(self, method, expected_type, path=None, envelope="data", **kwargs):
         try:
             response = self.session.request(
-                method, self.base + (path or self.resource), allow_redirects=False, timeout=(2, 6), **kwargs,
+                method, self.base + (path or self.resource), allow_redirects=False, timeout=upstream_timeout(), **kwargs,
             )
             if response.status_code not in (200, 201):
                 raise FrappeUnavailable()
@@ -140,12 +152,13 @@ class FrappeClient:
             raise FrappeUnavailable()
         try:
             with self.session.get(
-                self.base + quote(path), stream=True, allow_redirects=False, timeout=(2, 6),
+                self.base + quote(path), stream=True, allow_redirects=False, timeout=upstream_timeout(),
             ) as response:
                 if response.status_code != 200:
                     raise FrappeUnavailable()
                 content = bytearray()
                 for chunk in response.iter_content(65536):
+                    upstream_timeout()
                     content.extend(chunk)
                     if len(content) > limit:
                         raise FrappeUnavailable()

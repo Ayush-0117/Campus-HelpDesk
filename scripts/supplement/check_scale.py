@@ -21,11 +21,16 @@ from accounts.models import User
 
 interrupt = sys.argv[1:] == ["--interrupt"]
 assert not sys.argv[1:] or interrupt
+fresh_run = os.environ.get("CAMPUS_SCALE_RUN", "")
+assert not fresh_run or (fresh_run.isascii() and fresh_run.isalnum() and len(fresh_run) <= 24)
+
 
 def key(label):
     scenario = "interruption/" if interrupt and "@" not in label.removeprefix("ticket-") else ""
     if interrupt and label.startswith("ticket-"):
         scenario = "interruption/"
+    if fresh_run and (label.startswith("ticket-") or "@" not in label):
+        scenario += f"{fresh_run}/"
     return str(uuid5(NAMESPACE_URL, "campus-helpdesk-scale-fixture/"+scenario+label))
 
 

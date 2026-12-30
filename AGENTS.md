@@ -22,13 +22,13 @@ Read docs/CODEX_PROJECT_UPDATE.md as the supplemental implementation specificati
 
 ## Locked project decisions
 
-- React JavaScript/JSX, Vite, Tailwind, Axios, React Router. No TypeScript in project source. Original monochrome light layout, keyboard navigation and reduced motion. Reuse one requester interface for Student and Staff.
+- React JavaScript/JSX, Vite, Tailwind, Axios, React Router. No TypeScript in project source. Original neutral light layout with labeled status and priority colors, keyboard navigation and reduced motion. Reuse one requester interface for Student and Staff.
 - Django REST Framework with Django sessions, CSRF, Groups and Django Admin. Use one browser origin. Proposed host ports 8080 React, 8081 Django, 8082 Frappe. Admin and API share Django. Keep secrets out of Vite and Git.
 - One MariaDB server with isolated Django and Frappe databases and credentials. No SQLite or PostgreSQL. Frappe owns incidents, notices, reports, evidence links and audit events. Private files use persistent site storage. Redis supports Frappe queues and caching. Persist outcomes in Frappe. No extra queue platform.
 - Authenticate every operation and enforce role and ownership on Django lists, detail, history, follow-ups and files. Derive UUID and email from the session. Validate email. Campus Staff never implies Django is_staff. Keep support access separate from account administration.
 - Preserve the full duplicate ranking and dynamic priority rules in sections 11–13. Do not replace either with a keyword check or manual-only score. Keep every reporter's ticket private. Require human confirmation before linking. Store score breakdown and version. Label thresholds as provisional until tested.
 - Keep private image evidence, manual classification with category and subtype, incident ownership, recoverable per-ticket bulk processing, notices and reviewed reports. Never publish private attachments or internal notes. Standalone tickets must work without an incident.
-- Keep excluded features out. No public signup, messaging, voting, email, advanced analytics, generative ticket processing, Kubernetes or public deployment. Avoid changes to upstream Frappe code. No destructive resets, public sharing, pushes or submission without authorization.
+- Keep excluded features out. Student and Staff can self-register using an exact eligible campus ID and email from the database roster. Use Django Unfold for the existing Django Admin. No unrestricted signup, messaging, voting, email, advanced analytics, generative ticket processing, Kubernetes or public deployment. Avoid changes to upstream Frappe code. No destructive resets, public sharing, pushes or submission without authorization.
 
 ## Documentation clock
 

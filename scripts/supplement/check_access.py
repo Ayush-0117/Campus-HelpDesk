@@ -5,9 +5,10 @@ from pathlib import Path
 import sys
 from uuid import uuid4
 
-from live_http import ROOT
+from live_http import PASSWORDS, ROOT
 
-assert Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve().parents[4].name == "runtime-m3-verify"
+runtime = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve().parents[4]
+assert runtime.name in {"runtime-m3-verify", "runtime-fix-verify"}, "Use a disposable runtime for access checks."
 sys.path.insert(0,str(ROOT/"backend"))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE","config.settings")
 import django
@@ -69,14 +70,16 @@ with transaction.atomic():
     client=Client(HTTP_HOST="localhost")
     for name,user in users.items():
         client.force_login(user)
-        assert client.get("/api/health/").status_code==200
+        assert client.get("/api/health/").status_code==(403 if name=="admin01" else 200)
         response=client.get("/admin/accounts/user/?q=student01")
         assert response.status_code==(200 if name=="admin01" else 302)
         if name=="admin01":
-            assert b"student01@example.com" in response.content and b"Campus Helpdesk administration" in response.content
+            assert b"student01@example.com" in response.content and b"Campus Helpdesk" in response.content
             assert b"student01@example.com" not in client.get("/admin/accounts/user/?department=Arts").content
             edit=client.get(f"/admin/accounts/user/{users['student01'].pk}/change/")
-            assert edit.status_code==200 and b'name="uuid"' not in edit.content and b"CampusDemo2026!" not in edit.content
+            assert edit.status_code == 200
+            assert b'name="uuid"' not in edit.content
+            assert PASSWORDS["student01"].encode() not in edit.content
         else:
             assert not user.is_staff
     student=users["student01"]

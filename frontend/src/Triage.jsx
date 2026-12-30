@@ -1,5 +1,7 @@
 import { Link } from "react-router-dom";
-import { RequestState, useApi } from "./Tickets.jsx";
+import { Badge } from "./Badge.jsx";
+import { useApi } from "./requests.js";
+import { RequestState } from "./RequestState.jsx";
 import { Choice } from "./TicketReview.jsx";
 import { services, severities, urgencies, priorityBands, useIncidentMutation } from "./incidentForms.js";
 
@@ -24,7 +26,7 @@ export function Triage({ ticket }) {
       ...(data.clear ? { override:null } : override ? { override } : {}) },request.retry);
   }
   return <section className="mt-5 rounded-xl border p-4"><h2 className="text-lg font-semibold">Support priority</h2>
-    {score && <><p>{score.effective_band} · {score.score.toFixed(2)} / 100 · {score.version}</p>
+    {score && <><p><Badge value={score.effective_band} /> · {score.score.toFixed(2)} / 100 · {score.version}</p>
       <p className="text-sm">Computed {score.computed_band} · {new Date(score.as_of).toLocaleString()}</p>
       <p>{Object.entries(score.components).map(([key,v])=>`${key} ${v.points.toFixed(1)}`).join(" · ")}</p>
       {[score.age_floor && `Age floor ${score.age_floor}`, score.critical_floor && `Exam floor ${score.critical_floor}`,
