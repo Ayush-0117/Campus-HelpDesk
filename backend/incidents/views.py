@@ -22,7 +22,7 @@ from .matching import Evidence, RankingUnavailable, normalize, rank_matches
 from .policy import BANDS, MATCH_VERSION, service_for
 from .priority import score_priority
 from .serializers import (
-    Classification, IncidentQuery, MatchQuery, Membership, NewIncident, Reject, Revision, UpdateIncident,
+    Classification, IncidentQuery, MatchQuery, Membership, NewIncident, Reject, UpdateIncident,
 )
 
 

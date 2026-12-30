@@ -9,11 +9,12 @@ const statuses = ["Open", "In Progress", "Resolved"];
 
 export default function TicketList() {
   const [search, setSearch] = useSearchParams();
+  const page = parsePage(search);
   const ownQuery = new URLSearchParams(search);
   ownQuery.set("scope", "mine");
+  if (search.has("page")) ownQuery.set("page", String(page));
   const list = useApi("tickets/", ownQuery.toString());
   const catalog = useApi("categories/");
-  const page = parsePage(search);
   const selectedCategory = search.get("category") || "";
   const hasFilters = Boolean(search.get("q") || selectedCategory || search.get("status"));
 

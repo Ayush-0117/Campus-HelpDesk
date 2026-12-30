@@ -11,12 +11,13 @@ import sys
 from threading import Barrier
 import time
 from unittest.mock import patch
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import requests
 
 
-ORIGIN = "http://127.0.0.1:8080"
+ORIGIN = os.environ.get("CAMPUS_TEST_ORIGIN", "http://127.0.0.1:8080").rstrip("/")
 CREDENTIALS = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve()
 VERIFY_OUTAGE = os.environ.get("CAMPUS_VERIFY_OUTAGE") == "1"
 if VERIFY_OUTAGE:
@@ -170,7 +171,7 @@ from core.frappe_client import FrappeClient
 
 recovery_path = f"/api/tickets/{report(student, 'upstream response lost')}/"
 change(support, recovery_path, "In Progress", 1, 200)
-django_client = Client(enforce_csrf_checks=True, HTTP_HOST="127.0.0.1:8080")
+django_client = Client(enforce_csrf_checks=True, HTTP_HOST=urlsplit(ORIGIN).netloc)
 for name, value in support.cookies.items():
     django_client.cookies[name] = value
 write = FrappeClient.transition_ticket

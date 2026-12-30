@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import requests
 
-ORIGIN = os.environ.get("CAMPUS_TEST_ORIGIN", "http://127.0.0.1:8080")
+ORIGIN = os.environ.get("CAMPUS_TEST_ORIGIN", "http://127.0.0.1:8080").rstrip("/")
 ROOT = Path(__file__).resolve().parents[2]
 PASSWORDS = json.loads(Path(os.environ["CAMPUS_DEMO_CREDENTIAL_FILE"]).read_text())
 

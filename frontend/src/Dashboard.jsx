@@ -22,14 +22,16 @@ function countLabel(count, singular, plural) {
 
 export function Dashboard({ tickets = false }) {
   const [params, setParams] = useSearchParams();
-  const query = params.toString();
+  const page = parsePage(params);
+  const apiParams = new URLSearchParams(params);
+  if (params.has("page")) apiParams.set("page", String(page));
+  const query = apiParams.toString();
   const queue = useApi(tickets ? "support/tickets/" : "support/queue/", query);
   const summary = useApi(tickets ? null : "support/dashboard/");
   const catalog = useApi("categories/");
   const agents = useApi("support/agents/");
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const page = parsePage(params);
 
   function change(key, value, replace = false) {
     const next = new URLSearchParams(params);

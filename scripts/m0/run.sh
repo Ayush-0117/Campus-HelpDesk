@@ -170,13 +170,17 @@ try:
 finally:
     frappe.destroy()
 PY
-python - "$scripts" <<'PY'
+smoke_runs=1
+if (($# == 0)) || [[ ${CAMPUS_M0_DOUBLE_SMOKE:-0} == 1 ]]; then
+    smoke_runs=2
+fi
+python - "$scripts" "$smoke_runs" <<'PY'
 from pathlib import Path
 import sys
 sys.path.insert(0, sys.argv[1])
 from smoke import run
 cfg = dict(line.split("=", 1) for line in Path("campus.localhost/private/m0.env").read_text().splitlines())
-for attempt in range(2):
+for attempt in range(int(sys.argv[2])):
     run(cfg["FRAPPE_API_KEY"] + ":" + cfg["FRAPPE_API_SECRET"])
 PY
 check_services

@@ -6,7 +6,7 @@ import subprocess
 import time
 from uuid import NAMESPACE_URL, uuid5
 
-from live_http import ROOT, login, send
+from live_http import ORIGIN, ROOT, login, send
 
 credentials = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve()
 assert credentials.parents[4].name in {"runtime-m3-verify", "runtime-fix-verify"}
@@ -68,8 +68,8 @@ owner=send(support,"GET","me/")["uuid"]
 create={"title":"Fictional 300-reporter laboratory outage","description":"Confirmed fictional service outage.",
         "assignee_uuid":owner,"service":"shared_lab","severity":"outage","urgency":"day","ticket_ids":[ids[0]],"confirmed":True}
 def mutate(path, data, op, statuses):
-    response=support.post("http://127.0.0.1:8080/api/"+path,json=data,timeout=60,
-                          headers={"Origin":"http://127.0.0.1:8080","X-CSRFToken":support.cookies["csrftoken"],
+    response=support.post(ORIGIN+"/api/"+path,json=data,timeout=60,
+                          headers={"Origin":ORIGIN,"X-CSRFToken":support.cookies["csrftoken"],
                                    "Idempotency-Key":key(op)})
     assert response.status_code in statuses,(path,response.status_code,response.text[:200])
     return response.json()

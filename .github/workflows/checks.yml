@@ -27,14 +27,90 @@ jobs:
             scripts/m0/django.txt
       - run: sudo apt-get update && sudo apt-get install -y default-libmysqlclient-dev pkg-config
       - run: npm ci --prefix frontend
+      - run: npm run lint --prefix frontend
+      - run: npm test --prefix frontend
       - run: npm run build --prefix frontend
       - run: test -s frontend/dist/index.html && test -s frontend/dist/.vite/manifest.json
-      - run: python -m pip install -r backend/requirements.txt -r backend/requirements-runtime.txt openapi-spec-validator==0.7.2
+      - run: npm audit --prefix frontend --audit-level=high
+      - run: python -m pip install -r backend/requirements.txt -r backend/requirements-runtime.txt openapi-spec-validator==0.7.2 ruff pip-audit
       - run: python -m pip check
+      # Temporary ignore: CVE-2026-137940 affects Pillow ImageMath DIV_I/MOD_I on crafted Mode "I" TIFFs.
+      # Campus Helpdesk accepts only JPEG/PNG/WebP and never calls ImageMath. Remove once Pillow 13.1.0 ships on PyPI.
+      - run: pip-audit --local --ignore-vuln CVE-2026-137940
+      - run: ruff check --select E7,E9,F backend frappe_extension scripts
+      - run: bash -c 'shopt -s globstar && for f in scripts/*.sh scripts/**/*.sh; do bash -n "$f"; done'
+      - run: python -m compileall -q backend frappe_extension scripts
       - run: python -m unittest discover -s scripts -v
       - run: python scripts/m3/check_scoring.py
       - run: python backend/manage.py check
         env:
           DJANGO_SECRET_KEY: fictional-ci-only-key-for-django-system-check
+      - run: python backend/manage.py makemigrations --check --dry-run
+        env:
+          DJANGO_SECRET_KEY: fictional-ci-only-key-for-django-system-check
+      - run: python backend/manage.py check --deploy
+        env:
+          DJANGO_SECRET_KEY: fictional-ci-only-key-for-django-system-check
+          DJANGO_HTTPS: "1"
+          DJANGO_TRUST_PROXY: "1"
+          DJANGO_ALLOWED_HOSTS: staging.example.edu
       - run: openapi-spec-validator docs/openapi.yaml
       - run: git diff --check
+
+  containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Validate Compose files
+        run: |
+          tmp_env=$(mktemp)
+          trap 'rm -f "$tmp_env"' EXIT
+          cat > "$tmp_env" <<'ENV'
+          MARIADB_ROOT_PASSWORD=ci-dummy-root
+          FRAPPE_ADMIN_PASSWORD=ci-dummy-admin
+          DJANGO_SECRET_KEY=ci-dummy-secret-key-for-compose-validation
+          DB_HOST=db
+          DB_PORT=3306
+          DB_NAME=campus_auth
+          DB_USER=campus_auth
+          DB_PASSWORD=ci-dummy-django
+          FRAPPE_BASE_URL=http://web:8000
+          FRAPPE_SITE_NAME=campus.localhost
+          FRAPPE_API_KEY=ci-dummy-key
+          FRAPPE_API_SECRET=ci-dummy-secret
+          CAMPUS_STAGING_HOST=staging.example.edu
+          CAMPUS_TLS_DIR=./private/staging-tls
+          DJANGO_HSTS_SECONDS=31536000
+          REDIS_RATE_PASSWORD=ci-dummy-redis-rate
+          REDIS_PASSWORD=ci-dummy-redis
+          ENV
+          docker compose --env-file "$tmp_env" -f compose.yaml config -q
+          docker compose --env-file "$tmp_env" -f compose.yaml -f compose.staging.yaml config -q
+      - name: Build backend demo image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          target: demo
+          push: false
+      - name: Build backend staging image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          target: staging
+          push: false
+      - name: Build backend edge image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          target: edge
+          push: false
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile
+          push: false

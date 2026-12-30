@@ -18,7 +18,6 @@ import django
 django.setup()
 
 from django.core.cache import cache
-from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 from django.middleware.clickjacking import XFrameOptionsMiddleware
 from django.test import RequestFactory, SimpleTestCase, override_settings

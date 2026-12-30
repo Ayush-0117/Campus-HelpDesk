@@ -2,6 +2,11 @@
 # Download the exact sources and local-only tools used by the Fedora 45 M0 check.
 set -euo pipefail
 umask 077
+if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "x86_64" ]]; then
+    echo "scripts/m0/prepare.sh supports Linux x86_64 (Fedora 45 native binaries) only." >&2
+    echo "On macOS, Windows, or ARM64 hosts, use Docker Compose: see README.md." >&2
+    exit 1
+fi
 project=$(cd "$(dirname "$0")/../.." && pwd)
 scripts=$project/scripts/m0
 cd "$project"

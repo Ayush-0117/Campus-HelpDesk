@@ -2,6 +2,11 @@
 # Runs inside the Compose setup service.
 set -euo pipefail
 site=campus.localhost
+handoff="${CAMPUS_FRAPPE_HANDOFF:-/var/lib/campus-frappe}"
+test -d "$handoff" && test -r "$handoff" && test -w "$handoff" || {
+    echo "Shared handoff directory $handoff is not readable/writable by uid $(id -u)." >&2
+    exit 1
+}
 bench --version
 python3 --version
 node --version
@@ -37,7 +42,14 @@ cd frappe-bench
 test "$(git -C apps/frappe rev-parse HEAD)" = "$frappe_rev" || { echo "Review the existing Framework revision."; exit 1; }
 if [[ ! -f sites/$site/site_config.json ]]; then
     bench set-config -g db_host db
-    for key in redis_cache redis_queue redis_socketio; do bench set-config -g "$key" redis://redis:6379; done
+    redis_url=$(python3 - <<'PY'
+import os
+from urllib.parse import quote
+pw = os.environ.get("REDIS_PASSWORD", "")
+print(f"redis://:{quote(pw, safe='')}@redis:6379" if pw else "redis://redis:6379")
+PY
+    )
+    for key in redis_cache redis_queue redis_socketio; do bench set-config -g "$key" "$redis_url"; done
 fi
 for app in telephony helpdesk; do
     rev_var=${app}_rev

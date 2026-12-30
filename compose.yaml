@@ -13,7 +13,7 @@ x-bench: &bench
 
 services:
   db:
-    image: docker.io/library/mariadb:11.8
+    image: docker.io/library/mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
     command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_unicode_ci, --skip-character-set-client-handshake, --innodb-snapshot-isolation=OFF]
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?generate .env}
@@ -28,7 +28,7 @@ services:
       timeout: 5s
       retries: 30
   redis:
-    image: docker.io/library/redis:7-alpine
+    image: docker.io/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     healthcheck:
       test: [CMD, redis-cli, ping]
       interval: 5s
@@ -40,6 +40,9 @@ services:
     build:
       context: .
       dockerfile: scripts/bench.Dockerfile
+      args:
+        CAMPUS_UID: ${CAMPUS_UID:-1000}
+        CAMPUS_GID: ${CAMPUS_GID:-1000}
     volumes: [bench-home:/home/frappe, frappe-integration:/var/lib/campus-frappe]
     environment:
       PYTHONPATH: /project/frappe_extension
@@ -67,6 +70,9 @@ services:
       context: .
       dockerfile: backend/Dockerfile
       target: demo
+      args:
+        CAMPUS_UID: ${CAMPUS_UID:-1000}
+        CAMPUS_GID: ${CAMPUS_GID:-1000}
     depends_on:
       db:
         condition: service_healthy

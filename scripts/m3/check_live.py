@@ -9,7 +9,7 @@ from uuid import uuid4
 import requests
 
 
-ORIGIN = "http://127.0.0.1:8080"
+ORIGIN = os.environ.get("CAMPUS_TEST_ORIGIN", "http://127.0.0.1:8080").rstrip("/")
 ROOT = Path(__file__).resolve().parents[2]
 credentials = Path(os.environ["FRAPPE_CREDENTIAL_FILE"]).resolve()
 assert credentials.parents[4].name in {"runtime-m3-verify", "runtime-fix-verify"}, "Use a disposable M3 runtime."

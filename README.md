@@ -235,17 +235,32 @@ bash scripts/supplement/backup.sh
 bash scripts/supplement/check_restore.sh <protected-backup-directory>
 ~~~
 
+### Compose backup, retention and base-image digests
+
+For the Docker Compose demo or staging stack (set `CAMPUS_STAGING_BACKUP=1`, `COMPOSE_PROJECT_NAME`, and `CAMPUS_ENV_FILE` for staging), use the containerized backup and isolated `--network none` restore drill:
+
+~~~sh
+bash scripts/supplement/backup_compose.sh
+bash scripts/supplement/check_restore_compose.sh <protected-compose-backup-directory>
+~~~
+
+- **RPO / RTO note (staging template):** Without scheduled off-host backups, RPO equals the interval since the last manual backup (`backup.sh` / `backup_compose.sh`). Keep encrypted off-host copies in a real campus deployment. RTO for single-host MariaDB + site archive restore is typically under 30 minutes for demo-sized datasets.
+- **Data-retention policy:** Only fictional data belongs in this repository and reviewer demo. For a campus pilot, define institution-approved retention limits for tickets, audit events, private evidence images, and backup archives before onboarding real users.
+- **Out-of-scope auth features:** Roster-gated Student/Staff signup is the assignment boundary. Email OTP, password recovery, and institutional SSO are deferred to a future campus-pilot phase.
+- **Internal network transport:** Inside a single-host Docker Compose bridge network, internal Django-to-Frappe traffic (`http://web:8000`) is unencrypted. Any split-host deployment must add TLS/mTLS between Django and Frappe.
+- **Digest pinning:** Base images in `compose.yaml`, `compose.staging.yaml`, `backend/Dockerfile`, `frontend/Dockerfile`, and `scripts/bench.Dockerfile` are pinned by `@sha256:<digest>`. Refresh a digest deliberately with `docker buildx imagetools inspect <image>:<tag>` (or `podman image inspect --format '{{index .RepoDigests 0}}' <image>:<tag>`), update the pinned references, rebuild, and rerun verification.
+- **Script portability:** `scripts/m0/prepare.sh` targets Fedora 45 Linux `x86_64`; macOS, Windows, and ARM64 hosts should use Docker Compose. Set `CAMPUS_TEST_ORIGIN` when pointing `scripts/m1/check_live.py`, `m2/check_live.py`, `m3/check_live.py`, or `scripts/supplement/*.py` at an alternate loopback/staging port.
+
 ## Private HTTPS staging
 
 Use the staging override with a **separate Compose project**, a separate private environment file with generated credentials, and a loopback-only TLS certificate trusted by your browser. Set `CAMPUS_TLS_DIR` in that environment file to an absolute directory containing `cert.pem` and `key.pem` for `CAMPUS_STAGING_HOST` (default `localhost`). The certificate may be signed by your organization's internal CA. The `!override` tags require Docker Compose 2.24.4 or later. [Docker Compose documentation](https://docs.docker.com/desktop/features/vmm/performance-checks/compose-startup/)
 
-Keep `db` running in the same staging project after the `setup` command. The migration command uses `--no-deps` and expects that database to be available.
+Keep `db` running in the same staging project after the `setup` command. The one-shot `migrate` service runs automatically before `django` starts on `up -d`.
 
 ```sh
 docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile bootstrap build setup
 docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile bootstrap run --rm -T setup
-docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile staging build django edge
-docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile staging run --rm -T --no-deps django python manage.py migrate --noinput
+docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile staging build migrate django edge
 docker compose --env-file /private/campus-staging.env -p campus-staging -f compose.yaml -f compose.staging.yaml --profile staging up -d
 ```
 

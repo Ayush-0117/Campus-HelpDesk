@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import AxeBuilder from "@axe-core/playwright";
 import { chromium, devices, firefox, webkit } from "playwright-core";
 
 const origin = process.env.CAMPUS_TEST_ORIGIN || "http://127.0.0.1:8080";
@@ -24,6 +25,17 @@ async function login(page, user, heading = "My tickets") {
   await page.locator('[name="password"]').fill(passwords[user]);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("heading", { name: heading }).waitFor();
+}
+
+async function checkAxe(page, label) {
+  const results = await new AxeBuilder({ page }).analyze();
+  const severe = results.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+  assert.equal(
+    severe.length,
+    0,
+    `axe-core severe violations on ${label}: ${JSON.stringify(severe.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })))}`,
+  );
+  return results.violations.length;
 }
 
 try {
@@ -57,6 +69,13 @@ try {
   await first.getByLabel("Category").selectOption("Academic Systems");
   assert.ok(await first.getByLabel("Subtype").locator("option").count() >= 7);
   await first.getByLabel("Subtype").selectOption("Examination portal");
+  // Reject unsupported file type client-side before adding valid PNG
+  await first.locator('input[type="file"]').setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("not an image"),
+  });
+  await first.getByText(/notes\.txt — only JPEG, PNG, or WebP allowed/i).waitFor();
   await first.locator('input[type="file"]').setInputFiles({
     name: "sample.png",
     mimeType: "image/png",
@@ -333,8 +352,54 @@ try {
   assert.equal(loggedOutAdmin.status(), 302);
   await admin.waitForURL("**/admin/login/");
   assert.equal((await admin.request.get(`${origin}/admin/api/me/`)).status(), 403);
-  const profile = deviceName || "390 px requester viewport";
-  console.log(`${browserName} ${browser.version()} (${profile}) verified reporting, history, incidents, priority, role navigation, and one-origin access`);
+
+  // Desktop 1440 px + 320 px overflow + axe-core + extra query/filter/archive checks
+  const a11yCounts = {};
+  if (!deviceName) {
+    const deskCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const desk = await deskCtx.newPage();
+    await login(desk, "student01");
+    a11yCounts.studentTickets = await checkAxe(desk, "student /tickets");
+    await desk.goto(`${origin}/tickets?page=abc`);
+    await desk.getByRole("heading", { name: "My tickets", exact: true }).waitFor();
+    await desk.setViewportSize({ width: 320, height: 844 });
+    await desk.waitForTimeout(150);
+    assert.ok(await desk.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "overflow at 320px on /tickets");
+
+    const supCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const supDesk = await supCtx.newPage();
+    await login(supDesk, "support01");
+    await supDesk.goto(`${origin}/support`);
+    await supDesk.getByRole("heading", { name: "Priority work queue" }).waitFor();
+    a11yCounts.supportDashboard = await checkAxe(supDesk, "support /support");
+    await supDesk.goto(`${origin}/support/tickets?page=abc`);
+    await supDesk.getByRole("heading", { name: "Support tickets", exact: true }).waitFor();
+    await supDesk.getByText(/Page 1/i).first().waitFor();
+    await supDesk.goto(`${origin}/support/incidents?state=Active`);
+    await supDesk.getByRole("heading", { name: "Incidents", exact: true }).waitFor();
+    await supDesk.setViewportSize({ width: 320, height: 844 });
+    await supDesk.waitForTimeout(150);
+    assert.ok(await supDesk.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "overflow at 320px on /support/incidents");
+
+    const admCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const admDesk = await admCtx.newPage();
+    await admDesk.goto(`${origin}/admin/`);
+    await admDesk.locator('[name="username"]').fill("admin01@example.com");
+    await admDesk.locator('[name="password"]').fill(passwords.admin01);
+    await admDesk.getByRole("button", { name: /^Log in/ }).click();
+    await admDesk.getByRole("heading", { name: "Overview", exact: true }).waitFor();
+    await admDesk.locator("#overview-status").getByText(/Checked at/).waitFor();
+    a11yCounts.adminOverview = await checkAxe(admDesk, "admin /admin/");
+    await admDesk.setViewportSize({ width: 320, height: 844 });
+    await admDesk.waitForTimeout(150);
+    assert.ok(await admDesk.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "overflow at 320px on /admin/");
+    await admCtx.close();
+    await supCtx.close();
+    await deskCtx.close();
+  }
+
+  const profile = deviceName || "390 px requester viewport + 1440/320 px + axe-core";
+  console.log(`${browserName} ${browser.version()} (${profile}) verified reporting, history, incidents, priority, role navigation, and one-origin access; axe=${JSON.stringify(a11yCounts)}`);
 } finally {
   await browser.close();
 }

@@ -1,10 +1,49 @@
 # Use a separate Compose project and local staging certificate, with fictional data.
+# Internal service-to-service traffic (e.g. http://web:8000) is unencrypted on the single-host
+# Docker bridge network; split-host deployments must add TLS/mTLS between Django and Frappe.
+x-staging-logging: &staging-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
-  web:
-    command: [bash, -ec, "cd frappe-bench/sites && exec ../env/bin/gunicorn --bind 0.0.0.0:8000 --workers 2 --timeout 60 frappe.app:application"]
+  db:
+    restart: unless-stopped
+    logging: *staging-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1536M
+  redis:
+    restart: unless-stopped
+    logging: *staging-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -ec
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          exec redis-server --maxmemory 256mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"
+        fi
+        exec redis-server --maxmemory 256mb --maxmemory-policy noeviction
+    healthcheck:
+      test: [CMD, sh, -ec, 'if [ -n "$$REDIS_PASSWORD" ]; then REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping; else redis-cli ping; fi']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384M
   redis-rate:
     profiles: [staging]
-    image: docker.io/library/redis:7-alpine
+    image: docker.io/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    logging: *staging-logging
     environment:
       REDIS_RATE_PASSWORD: ${REDIS_RATE_PASSWORD:-}
     command:
@@ -20,13 +59,86 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-  django:
-    profiles: !override [staging]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+  setup:
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    logging: *staging-logging
+  web:
+    restart: unless-stopped
+    logging: *staging-logging
+    command: [bash, -ec, "cd frappe-bench/sites && exec ../env/bin/gunicorn --bind 0.0.0.0:8000 --workers 2 --timeout 60 frappe.app:application"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1024M
+  worker:
+    restart: unless-stopped
+    logging: *staging-logging
+    healthcheck:
+      test: [CMD-SHELL, "pgrep -f '[b]ench worker' >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1024M
+  scheduler:
+    restart: unless-stopped
+    logging: *staging-logging
+    healthcheck:
+      test: [CMD-SHELL, "pgrep -f '[b]ench schedule' >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+  migrate:
+    profiles: [staging]
+    restart: "no"
+    logging: *staging-logging
     build:
+      context: .
+      dockerfile: backend/Dockerfile
       target: staging
+      args:
+        CAMPUS_UID: ${CAMPUS_UID:-1000}
+        CAMPUS_GID: ${CAMPUS_GID:-1000}
     depends_on:
       db:
         condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: campus_auth
+      DB_USER: campus_auth
+      DB_PASSWORD: ${DB_PASSWORD:?generate .env}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?generate .env}
+    command: [python, manage.py, migrate, --noinput]
+  django:
+    profiles: !override [staging]
+    restart: unless-stopped
+    logging: *staging-logging
+    build:
+      target: staging
+      args:
+        CAMPUS_UID: ${CAMPUS_UID:-1000}
+        CAMPUS_GID: ${CAMPUS_GID:-1000}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       web:
         condition: service_healthy
       redis-rate:
@@ -42,16 +154,26 @@ services:
       DJANGO_SESSION_AGE: ${DJANGO_SESSION_AGE:-28800}
       CAMPUS_RATE_CACHE: ${CAMPUS_RATE_CACHE:-redis://redis-rate:6379/0}
     volumes: !override [frappe-integration:/var/lib/campus-frappe:ro]
-    command: [sh, -ec, 'export FRAPPE_TIME_ZONE="$${FRAPPE_TIME_ZONE:-$$(cat /var/lib/campus-frappe/timezone)}"; exec python -m gunicorn --bind 0.0.0.0:8081 --workers 2 --timeout 30 config.wsgi:application']
+    command: [sh, -ec, 'export FRAPPE_TIME_ZONE="$${FRAPPE_TIME_ZONE:-$$(cat /var/lib/campus-frappe/timezone)}"; exec python -m gunicorn --bind 0.0.0.0:8081 --worker-class gthread --workers 2 --threads 4 --timeout 30 --max-requests 1000 --max-requests-jitter 100 config.wsgi:application']
     healthcheck:
       test: [CMD, python, manage.py, campus_readiness]
       timeout: 12s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1024M
   edge:
     profiles: [staging]
+    restart: unless-stopped
+    logging: *staging-logging
     build:
       context: .
       dockerfile: backend/Dockerfile
       target: edge
+      args:
+        CAMPUS_UID: ${CAMPUS_UID:-1000}
+        CAMPUS_GID: ${CAMPUS_GID:-1000}
     environment:
       CAMPUS_STAGING_HOST: ${CAMPUS_STAGING_HOST:-localhost}
     ports: ["127.0.0.1:8443:8443"]
@@ -60,5 +182,15 @@ services:
     depends_on:
       django:
         condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, 'curl -sk --resolve "$${CAMPUS_STAGING_HOST:-localhost}:8443:127.0.0.1" -fsS "https://$${CAMPUS_STAGING_HOST:-localhost}:8443/accounts/login/" >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 256M
   frontend:
     profiles: !override [demo-only]

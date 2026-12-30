@@ -30,6 +30,11 @@ class Command(BaseCommand):
         parser.add_argument("--simple-passwords", action="store_true")
 
     def handle(self, *args, credentials_file, simple_passwords, **options):
+        if simple_passwords and os.environ.get("CAMPUS_BIND_IP", "127.0.0.1") not in ("127.0.0.1", "::1", ""):
+            self.stderr.write(self.style.WARNING(
+                "WARNING: --simple-passwords is active while CAMPUS_BIND_IP is non-loopback "
+                f"({os.environ.get('CAMPUS_BIND_IP')}). Use fictional data on a trusted private network only."
+            ))
         if credentials_file.is_symlink():
             raise CommandError("Use a regular private credential file.")
         if credentials_file.exists():
