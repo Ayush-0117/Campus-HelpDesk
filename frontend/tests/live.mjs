@@ -104,6 +104,7 @@ try {
 
   const second = await browser.newPage(deviceOptions);
   await login(second, "student02");
+  const secondFocusReadyAt = Date.now() + 15_200;
   await second.goto(`${origin}/tickets/${id}`);
   await second.getByRole("alert").getByText("Ticket not found.").waitFor();
   assert.equal((await second.request.get(new URL(imagePath, origin).href)).status(), 404);
@@ -206,6 +207,8 @@ try {
   const loggedOut = await first.request.get(`${origin}/api/tickets/`);
   assert.equal(loggedOut.status(), 403);
   await second.context().clearCookies({name:"sessionid"});
+  const focusWait = secondFocusReadyAt - Date.now();
+  if (focusWait > 0) await second.waitForTimeout(focusWait);
   await second.evaluate(() => window.dispatchEvent(new Event("focus")));
   await second.waitForURL("**/accounts/login/**");
 
@@ -247,7 +250,7 @@ try {
   await accountFooter.getByText("admin01@example.com", {exact:true}).waitFor();
   assert.equal((await admin.request.get(await accountFooter.getByRole("link", {name:"Change password"}).evaluate(link => link.href))).status(), 200);
   const layout = await admin.locator(".campus-overview").boundingBox();
-  const headerTypography = () => admin.locator("#header-inner h1").evaluate(node => {
+  const headerTypography = () => admin.locator("#header-inner .campus-admin-welcome").evaluate(node => {
     const style = getComputedStyle(node);
     return [style.fontFamily, style.fontSize];
   });

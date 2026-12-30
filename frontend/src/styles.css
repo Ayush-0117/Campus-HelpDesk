@@ -3,32 +3,40 @@
 @theme inline {
   --color-neutral-50: var(--campus-sidebar, #f7f7f7);
   --color-neutral-200: var(--campus-border, #e4e4e4);
-  --color-neutral-600: var(--campus-muted, #737373);
+  --color-neutral-600: var(--campus-muted, #595959);
 }
 
 @layer base {
-  html {
+  .campus-portal, :root:has(#root:not([data-workspace="admin"])) {
     color-scheme: light;
     color: var(--campus-ink, #171717);
     background: var(--campus-bg, #fff);
-    font-family: system-ui, sans-serif;
+    font-family: "Inter", system-ui, sans-serif;
   }
   #root h1 { font-size: 1.75rem; font-weight: 650; letter-spacing: -0.025em; }
   #root :is(label, dt) { font-weight: 600; font-size: 0.875rem; }
   #root dt { margin-bottom: 0.25rem; }
-  #root :is(input:not([type="hidden"]), select, textarea) {
+  #root :is(input:not([type="hidden"]):not([type="checkbox"]), select, textarea) {
     display: block;
     width: 100%;
     min-height: 44px;
     margin-top: 0.375rem;
     padding: 0.5rem 0.75rem;
-    border: 1px solid var(--campus-muted);
+    border: 1px solid var(--campus-muted, #595959);
     border-radius: 8px;
     background: var(--campus-bg, #fff);
     font-size: 1rem;
     font-weight: 400;
   }
-  #root input[readonly] { background: var(--campus-sidebar); }
+  #root input[type="checkbox"] {
+    display: inline-block;
+    width: 1.125rem;
+    height: 1.125rem;
+    min-height: 0;
+    margin: 0;
+    flex-shrink: 0;
+  }
+  #root input[readonly] { background: var(--campus-sidebar); color: var(--campus-muted); }
   #root button:not(:disabled) { cursor: pointer; }
   #root button:disabled { opacity: 0.5; }
   #root :focus-visible { outline: 3px solid var(--campus-blue); outline-offset: 3px; }
@@ -38,54 +46,95 @@
 }
 
 @layer components {
-  .primary, .secondary {
+  #root .primary, #root .secondary {
     display: inline-flex;
     min-height: 44px;
     align-items: center;
     justify-content: center;
-    border: 1px solid #171717;
+    border: 1px solid var(--campus-ink, #171717);
     border-radius: 8px;
     padding: 0.5rem 0.875rem;
     font-size: 0.875rem;
     font-weight: 600;
   }
-  .primary { background: #171717; color: #fff; }
-  .primary:hover { background: #333; }
-  .primary, .secondary, aside nav a { transition: background-color var(--campus-speed) ease; }
-  .primary[data-tone="info"], .primary[data-tone="progress"] { background: var(--tone-text); border-color: var(--tone-text); }
-  .primary[data-tone]:hover { background: color-mix(in srgb, var(--tone-text), black 14%); }
-  .campus-sidebar { background: var(--campus-sidebar); border-color: var(--campus-border); }
-  input[aria-invalid="true"], textarea[aria-invalid="true"], input:user-invalid, textarea:user-invalid, select:user-invalid {
+  #root .primary { background: var(--campus-ink, #171717); color: var(--campus-bg, #fff); }
+  #root .primary:hover { background: color-mix(in srgb, var(--campus-ink, #171717), white 14%); }
+  #root .primary, #root .secondary, .campus-portal aside nav a, .support-tabs a {
+    transition: background-color var(--campus-speed) ease;
+  }
+  #root .primary[data-tone="info"], #root .primary[data-tone="progress"] {
+    background: var(--tone-text); border-color: var(--tone-text);
+  }
+  #root .primary[data-tone]:hover { background: color-mix(in srgb, var(--tone-text), black 14%); }
+  #root .checkbox-row {
+    display: inline-flex; align-items: center; gap: 0.625rem;
+    min-height: 44px; cursor: pointer; font-weight: 500;
+  }
+  .campus-portal .campus-sidebar { background: var(--campus-sidebar); border-color: var(--campus-border); }
+  #root input[aria-invalid="true"], #root textarea[aria-invalid="true"],
+  #root input:user-invalid, #root textarea:user-invalid, #root select:user-invalid {
     border-color: var(--campus-red);
   }
-  .workspace-row:focus-within { background: var(--campus-selected); }
-  .batch-bar { display: block; width: 100%; height: .5rem; margin: .5rem 0; accent-color: var(--tone-accent); }
-  .batch-bar::-webkit-progress-bar { background: var(--campus-hover); border-radius: 8px; }
-  .batch-bar::-webkit-progress-value { background: var(--tone-accent); border-radius: 8px; }
-  .batch-bar::-moz-progress-bar { background: var(--tone-accent); border-radius: 8px; }
-  .loading-line { display: block; width: min(100%, 18rem); height: .65rem; margin-top: .625rem; }
-  .secondary:hover, aside nav a:hover { background: var(--campus-hover); }
-  aside nav a { display: flex; align-items: center; gap: .5rem; min-height: 44px; padding: 0.625rem; border-radius: 8px; }
-  aside nav .menu-icon { font: 400 18px/1 "Material Symbols Outlined"; font-feature-settings: "liga"; }
-  aside nav [aria-current="page"] { background: #e8e8e8; font-weight: 600; }
-  .status {
+  #root .workspace-row:focus-within { background: var(--campus-selected); }
+  #root .batch-bar { display: block; width: 100%; height: .5rem; margin: .5rem 0; accent-color: var(--tone-accent); }
+  #root .batch-bar::-webkit-progress-bar { background: var(--campus-hover); border-radius: 8px; }
+  #root .batch-bar::-webkit-progress-value { background: var(--tone-accent); border-radius: 8px; }
+  #root .batch-bar::-moz-progress-bar { background: var(--tone-accent); border-radius: 8px; }
+  #root .loading-line { display: block; width: min(100%, 18rem); height: .65rem; margin-top: .625rem; }
+  #root .secondary:hover, .campus-portal aside nav a:hover { background: var(--campus-hover); }
+  .campus-portal aside nav a { display: flex; align-items: center; gap: .5rem; min-height: 44px; padding: 0.625rem; border-radius: 8px; }
+  .campus-portal aside nav .menu-icon { font: 400 18px/1 "Material Symbols Outlined"; font-feature-settings: "liga"; }
+  .campus-portal aside nav [aria-current="page"] { background: #e8e8e8; font-weight: 600; }
+  .support-tabs [aria-current="page"] { background: var(--campus-selected); color: var(--campus-ink); font-weight: 600; }
+  #root .status {
     display: inline-flex; align-items: center; gap: .375rem; width: fit-content;
-    background: var(--tone-bg, #f7f7f7); color: var(--tone-text, #484848);
-    border: 1px solid var(--tone-border, #e4e4e4); border-radius: 9999px;
+    background: var(--tone-bg, var(--campus-sidebar, #f7f7f7)); color: var(--tone-text, var(--campus-ink, #484848));
+    border: 1px solid var(--tone-border, var(--campus-border, #e4e4e4)); border-radius: 9999px;
     padding: .125rem .625rem; font-size: .8125rem; font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
-  .status[data-tone]::before { content: ""; width: .4rem; height: .4rem; border-radius: 50%; background: var(--tone-accent, currentColor); }
-  .feedback {
-    background: var(--tone-bg, #f4f4f4); color: var(--tone-text, #171717);
-    border: 1px solid var(--tone-border, #d4d4d4); border-radius: 8px; padding: .75rem;
+  #root .status[data-tone]::before {
+    content: ""; width: .4rem; height: .4rem; border-radius: 50%; background: var(--tone-accent, currentColor);
   }
-  .feedback[role="alert"] { background: #fff0ef; color: #962a25; border-color: #f1d2cf; }
-  .metric {
-    background: var(--tone-bg, #f7f7f7); color: var(--tone-text, #171717);
-    border: 1px solid var(--tone-border, #e4e4e4); border-radius: 12px; padding: .875rem;
+  #root .feedback {
+    background: var(--tone-bg, var(--campus-sidebar, #f4f4f4)); color: var(--tone-text, var(--campus-ink, #171717));
+    border: 1px solid var(--tone-border, var(--campus-border, #d4d4d4)); border-radius: 8px; padding: .75rem;
   }
-  a.metric:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .optional { color: #595959; font-weight: 400; }
-  .skip-link { position: fixed; top: 0.5rem; left: 0.5rem; transform: translateY(-200%); z-index: 1; background: white; padding: 0.75rem; }
-  .skip-link:focus { transform: translateY(0); }
+  #root .feedback[role="alert"] {
+    background: var(--campus-danger-bg, #fff0ef);
+    color: var(--campus-danger-ink, #962a25);
+    border-color: var(--campus-danger-border, #f1d2cf);
+  }
+  #root .metric {
+    background: var(--tone-bg, var(--campus-sidebar, #f7f7f7)); color: var(--tone-text, var(--campus-ink, #171717));
+    border: 1px solid var(--tone-border, var(--campus-border, #e4e4e4)); border-radius: 12px; padding: .875rem;
+  }
+  #root a.metric:hover { text-decoration: underline; text-underline-offset: 3px; }
+  #root .optional { color: var(--campus-muted, #595959); font-weight: 400; }
+  .skip-link {
+    position: fixed; top: 0.5rem; left: 0.5rem; z-index: 1000;
+    width: 1px; height: 1px; padding: 0; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+    background: var(--campus-bg, #fff); color: var(--campus-ink, #171717);
+    border: 1px solid var(--campus-border, #e4e4e4); border-radius: 8px; font-weight: 600;
+  }
+  .skip-link:focus, .skip-link:focus-visible {
+    width: auto; height: auto; padding: 0.75rem; overflow: visible;
+    clip-path: none; white-space: normal;
+  }
+}
+
+/* Outside @layer so it cleanly overrides Unfold's unlayered dialog rule on /admin/support/*. */
+#root dialog.campus-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  translate: none;
+  transform: none;
+  width: min(calc(100% - 2rem), 28rem);
+  max-width: 28rem;
+  height: fit-content;
+  border: 1px solid var(--campus-border, #e4e4e4) !important;
+  border-style: solid !important;
+  border-width: 1px !important;
 }

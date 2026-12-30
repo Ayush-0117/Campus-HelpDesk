@@ -4,7 +4,7 @@
   --campus-hover: #efefef;
   --campus-border: #e4e4e4;
   --campus-ink: #171717;
-  --campus-muted: #737373;
+  --campus-muted: #595959;
   --campus-red: #dc2626;
   --campus-green: #16a34a;
   --campus-blue: #2563eb;
@@ -13,6 +13,9 @@
   --campus-orange: #ea580c;
   --campus-speed: 180ms;
   --campus-selected: #edf4ff;
+  --campus-danger-bg: #fff0ef;
+  --campus-danger-ink: #962a25;
+  --campus-danger-border: #f1d2cf;
 }
 [data-tone="info"] { --tone-accent: var(--campus-blue); --tone-bg: #edf4ff; --tone-text: #194d87; --tone-border: #ccdbf3; }
 [data-tone="progress"] { --tone-accent: var(--campus-green); --tone-bg: #e8f7ef; --tone-text: #166342; --tone-border: #c5e5d4; }

@@ -2,7 +2,7 @@
 {% block title %}Create an account{% endblock %}
 {% block main %}
   <h1>Create a campus account</h1>
-  <p class="help">Use the Student or Staff ID and email recorded by your college.</p>
+  <p class="help" style="max-width: 34ch; text-wrap: balance;">Use the Student or Staff ID and email recorded by your college.</p>
   <form method="post">
     {% csrf_token %}
     <div role="alert">{{ form.non_field_errors }}</div>

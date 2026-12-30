@@ -16,7 +16,11 @@ class CampusAdminSite(UnfoldAdminSite):
     login_template = "admin/campus_login.html"
 
     def index(self, request, extra_context=None):
-        return super().index(request, {**(extra_context or {}), "show_operations": can_read_all(request.user)})
+        return super().index(request, {
+            **(extra_context or {}),
+            "show_operations": can_read_all(request.user),
+            "admin_section": "overview",
+        })
 
 
 class CampusAdminConfig(admin_apps.AdminConfig):
@@ -31,7 +35,12 @@ def workspace(request):
     section = path[1] if path[0] == "support" and len(path) > 1 else path[0]
     if section == "publications":
         section = "report" if request.GET.get("kind") == "Report" else "notice"
-    context = {**admin.site.each_context(request), "show_operations": True, "admin_section": section}
+    context = {
+        **admin.site.each_context(request),
+        "show_operations": True,
+        "admin_section": section,
+        "is_react_workspace": True,
+    }
     if settings.FRONTEND_DIST:
         manifest = json.loads((settings.FRONTEND_DIST / ".vite" / "manifest.json").read_text())
         entry = manifest["src/main.jsx"]

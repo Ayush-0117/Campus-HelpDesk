@@ -7,13 +7,19 @@ const tones = {
   "Restoration update": "progress",
   Urgent: "urgent",
   "Urgent alert": "urgent",
+  Outage: "urgent",
   High: "high",
   Medium: "attention",
   Maintenance: "attention",
+  Draft: "attention",
   "Investigation update": "info",
+  Announcement: "info",
   Low: "neutral",
+  Archived: "neutral",
+  "Priority pending": "neutral",
+  "Final priority": "neutral",
 };
 
-export function Badge({ value, children }) {
-  return <span className="status" data-tone={tones[value]}>{children ?? value}</span>;
+export function Badge({ value, tone, children }) {
+  return <span className="status" data-tone={tone || tones[value] || "neutral"}>{children ?? value}</span>;
 }

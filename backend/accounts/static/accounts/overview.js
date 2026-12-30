@@ -4,9 +4,10 @@ const refresh = document.querySelector("#overview-refresh");
 const preview = document.querySelector("#recent-incidents");
 const activity = document.querySelector("#resolution-activity");
 let lastChecked;
+let activeController;
 
-async function read(path) {
-  const response = await fetch(path, { cache: "no-store" });
+async function read(path, signal) {
+  const response = await fetch(path, { cache: "no-store", signal });
   if (!response.ok) throw new Error("Dashboard unavailable");
   return response.json();
 }
@@ -45,54 +46,87 @@ function incidentRow(item) {
 
 function activityColumn(day, peak) {
   const column = document.createElement("li");
+  column.tabIndex = 0;
   const date = new Date(day.day + "T00:00:00Z");
   const weekday = date.toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
-  const description = `${day.day}: ${day.reported} reported, ${day.resolved} resolved`;
+  const description = `${weekday} (${day.day}): ${day.reported} reported, ${day.resolved} resolved`;
   column.setAttribute("aria-label", description);
-  column.title = description;
+  const tooltip = document.createElement("span");
+  tooltip.className = "activity-tooltip";
+  tooltip.setAttribute("aria-hidden", "true");
+  tooltip.textContent = `${day.reported} rep · ${day.resolved} res`;
   const bars = document.createElement("div");
   bars.className = "activity-bars";
   bars.setAttribute("aria-hidden", "true");
   for (const kind of ["reported", "resolved"]) {
     const bar = document.createElement("span");
     bar.className = kind;
-    bar.style.height = `${100 * day[kind] / peak}%`;
+    if (day[kind] === 0) {
+      bar.style.height = "2px";
+      bar.dataset.zero = "true";
+    } else {
+      bar.style.height = `${Math.max(4, (100 * day[kind]) / peak)}%`;
+    }
     bars.append(bar);
   }
   const label = document.createElement("span");
   label.textContent = weekday;
-  column.append(bars, label);
+  column.append(tooltip, bars, label);
   return column;
 }
 
+function updateYAxis(peak) {
+  const axis = document.querySelector("#activity-y-axis");
+  if (!axis) return;
+  const ticks = peak <= 1 ? ["1", "", "0"] : [peak.toLocaleString(), Math.ceil(peak / 2).toLocaleString(), "0"];
+  axis.replaceChildren(
+    ...(ticks.map((val) => {
+      const span = document.createElement("span");
+      span.textContent = val;
+      return span;
+    })),
+  );
+}
+
 async function loadOverview() {
+  if (!operations || !refresh) return;
+  activeController?.abort();
+  const controller = new AbortController();
+  activeController = controller;
   refresh.disabled = true;
   status.textContent = "Loading live counts and incidents…";
   if (!lastChecked) operations.setAttribute("data-loading", "");
   try {
-    const counts = await read(operations.dataset.endpoint);
+    const counts = await read(operations.dataset.endpoint, controller.signal);
+    if (controller.signal.aborted) return;
     for (const item of operations.querySelectorAll("[data-count]")) {
       const count = counts[item.dataset.count];
       item.textContent = Number.isInteger(count) ? count.toLocaleString() : "Unavailable";
     }
-    const items = counts.recent_incidents.map(incidentRow);
+    const recent = Array.isArray(counts.recent_incidents) ? counts.recent_incidents : [];
+    const items = recent.map(incidentRow);
     if (!items.length) {
       const empty = document.createElement("li");
       empty.textContent = "No incidents have been reported yet.";
       items.push(empty);
     }
     preview.replaceChildren(...items);
-    const peak = Math.max(1, ...counts.activity.flatMap(day => [day.reported, day.resolved]));
-    activity.replaceChildren(...counts.activity.map(day => activityColumn(day, peak)));
-    lastChecked = new Date(counts.as_of).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const days = Array.isArray(counts.activity) ? counts.activity : [];
+    const peak = Math.max(1, ...days.flatMap((day) => [day.reported, day.resolved]));
+    updateYAxis(peak);
+    activity.replaceChildren(...days.map((day) => activityColumn(day, peak)));
+    lastChecked = new Date(counts.as_of).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
     status.textContent = `Checked at ${lastChecked}`;
-  } catch {
+  } catch (failure) {
+    if (failure?.name === "AbortError") return;
     status.textContent = lastChecked ? `Refresh unavailable. Showing data from ${lastChecked}.` : "Live dashboard data is unavailable. Try refreshing.";
   } finally {
-    operations.removeAttribute("data-loading");
-    refresh.disabled = false;
+    if (activeController === controller) {
+      operations.removeAttribute("data-loading");
+      refresh.disabled = false;
+    }
   }
 }
 
-refresh.addEventListener("click", loadOverview);
+refresh?.addEventListener("click", loadOverview);
 loadOverview();

@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth.views import LoginView, LogoutView
+from django.http import HttpResponse
 from functools import wraps
 
 from django.urls import include, path, re_path
@@ -100,7 +101,13 @@ admin_api_patterns = [
     path("<path:_unmatched>", admin_api(api_not_found)),
 ]
 
+def favicon(request):
+    icon = (settings.BASE_DIR / "accounts/static/accounts/favicon.svg").read_bytes()
+    return HttpResponse(icon, content_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
+
 urlpatterns = [
+    path("favicon.ico", favicon),
     path("accounts/login/", LoginView.as_view(authentication_form=CampusLoginForm,
                                                 extra_context={"roster_signup_enabled": settings.ROSTER_SIGNUP_ENABLED}), name="login"),
     path("accounts/logout/", LogoutView.as_view(), name="logout"),

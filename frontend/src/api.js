@@ -10,15 +10,24 @@ export const api = axios.create({
 });
 
 export function csrfToken() {
-  return document.cookie.split("; ").find((item) => item.startsWith("csrftoken="))?.slice(10) ?? "";
+  const raw = document.cookie.split("; ").find((item) => item.startsWith("csrftoken="))?.slice(10) ?? "";
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 export function message(error) {
   return error.response?.data?.error?.message ?? "The request did not complete. Try again.";
 }
 
-api.interceptors.response.use(response => response, error => {
-  if ([401, 403].includes(error.response?.status) && error.config?.url !== "me/") {
+api.interceptors.response.use((response) => response, (error) => {
+  const isMe = /^\/?me\/?$/.test(error.config?.url || "");
+  const status = error.response?.status;
+  const code = error.response?.data?.error?.code;
+  const authExpired = status === 401 || (status === 403 && ["UNAUTHENTICATED", "INACTIVE_ACCOUNT"].includes(code));
+  if (!isMe && authExpired) {
     window.dispatchEvent(new Event("campus-session-check"));
   }
   return Promise.reject(error);

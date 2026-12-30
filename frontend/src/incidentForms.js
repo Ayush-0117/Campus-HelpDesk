@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api, message } from "./api.js";
 import { newRequestId } from "./requestId.js";
@@ -12,8 +12,14 @@ export const priorityBands = ["Low", "Medium", "High", "Urgent"];
 export function useIncidentMutation() {
   const attempt = useRef(null);
   const pending = useRef(false);
+  const mountedRef = useRef(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   async function submit(method, url, data, done) {
     if (pending.current) return;
@@ -22,22 +28,30 @@ export function useIncidentMutation() {
       attempt.current = { signature, key: newRequestId() };
     }
     pending.current = true;
-    setBusy(true);
-    setError("");
+    if (mountedRef.current) {
+      setBusy(true);
+      setError("");
+    }
     try {
       const response = await api.request({
         method, url, data, headers: { "Idempotency-Key": attempt.current.key },
       });
       attempt.current = null;
-      done(response.data);
+      if (mountedRef.current) done(response.data);
     } catch (failure) {
       const fields = failure.response?.data?.error?.fields;
-      setError(fields ? Object.values(fields).flat().join(" ") : message(failure));
+      if (mountedRef.current) {
+        setError(fields ? Object.values(fields).flat().join(" ") : message(failure));
+      }
     } finally {
       pending.current = false;
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 
-  return { busy, error, submit };
+  function clearError() {
+    if (mountedRef.current) setError("");
+  }
+
+  return { busy, error, submit, clearError };
 }

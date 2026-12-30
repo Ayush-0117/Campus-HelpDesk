@@ -3,12 +3,9 @@ import { useApi } from "./requests.js";
 import { RequestState } from "./RequestState.jsx";
 import { Badge } from "./Badge.jsx";
 import { SearchField } from "./SearchField.jsx";
+import { formatLocalDate, parsePage } from "./dates.js";
 
 const statuses = ["Open", "In Progress", "Resolved"];
-
-function localDate(value) {
-  return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
 
 export default function TicketList() {
   const [search, setSearch] = useSearchParams();
@@ -16,8 +13,9 @@ export default function TicketList() {
   ownQuery.set("scope", "mine");
   const list = useApi("tickets/", ownQuery.toString());
   const catalog = useApi("categories/");
-  const page = Number(search.get("page") || "1");
+  const page = parsePage(search);
   const selectedCategory = search.get("category") || "";
+  const hasFilters = Boolean(search.get("q") || selectedCategory || search.get("status"));
 
   function change(name, value, replace = false) {
     const next = new URLSearchParams(search);
@@ -50,24 +48,30 @@ export default function TicketList() {
     </div>
     {catalog.error && <RequestState {...catalog} />}
     {!list.result ? <RequestState {...list} /> : <>
+      {list.error && <RequestState {...list} />}
       {list.result.items.length === 0
-        ? <p className="mt-6 rounded-xl border border-neutral-200 p-6" role="status">No tickets match these filters.</p>
+        ? <div className="mt-6 rounded-xl border border-neutral-200 p-6" role="status">
+            <p>{hasFilters ? "No tickets match these filters." : "No tickets yet."}</p>
+            {hasFilters
+              ? <button type="button" className="secondary mt-3" onClick={() => setSearch({})}>Clear filters</button>
+              : <Link className="primary mt-3" to="/tickets/new">Report an issue</Link>}
+          </div>
         : <ul className="mt-6 divide-y divide-neutral-200 rounded-xl border border-neutral-200">
           {list.result.items.map((ticket) => <li key={ticket.id}>
             <Link className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 hover:bg-neutral-50"
               state={{ filters: search.toString() }} to={`/tickets/${encodeURIComponent(ticket.id)}`}>
               <span className="min-w-0 break-words">
-                <span className="block font-medium">{ticket.title}</span>
-                <span className="block text-sm text-neutral-600">{ticket.category} · {localDate(ticket.created_at)}</span>
+                <span className="block font-medium hover:underline hover:underline-offset-4">{ticket.title}</span>
+                <span className="block text-sm text-neutral-600">{ticket.category} · {formatLocalDate(ticket.created_at)}</span>
               </span>
               <Badge value={ticket.status} />
             </Link>
           </li>)}
         </ul>}
       {(page > 1 || list.result.has_more) && <nav aria-label="Ticket pages" className="mt-4 flex items-center gap-3">
-        <button className="secondary" disabled={page <= 1} onClick={() => change("page", page - 1)}>Previous</button>
-        <span>Page {page}</span>
-        <button className="secondary" disabled={!list.result.has_more} onClick={() => change("page", page + 1)}>Next</button>
+        <button type="button" className="secondary" disabled={page <= 1} onClick={() => change("page", page - 1)}>Previous</button>
+        <span className="text-sm">Page {page}</span>
+        <button type="button" className="secondary" disabled={!list.result.has_more} onClick={() => change("page", page + 1)}>Next</button>
       </nav>}
     </>}
   </>;

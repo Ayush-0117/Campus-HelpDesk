@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { Badge } from "./Badge.jsx";
+import { parsePage } from "./dates.js";
+import { SupportTabs } from "./SupportTabs.jsx";
 import { useApi } from "./requests.js";
 import { RequestState } from "./RequestState.jsx";
 import { services, severities, urgencies, useIncidentMutation } from "./incidentForms.js";
@@ -11,24 +13,33 @@ const suggestions = { bulk_confirmation: "Strong suggestion", review: "Review", 
 
 export function ReviewQueue() {
   const [params, setParams] = useSearchParams();
-  const page = Number(params.get("page") || 1);
+  const page = parsePage(params);
   const queue = useApi("support/review/", new URLSearchParams({ page }).toString());
-  if (!queue.result) return <><h1>Review queue</h1><RequestState {...queue} loading="Loading review queue…" /></>;
   return <>
+    <SupportTabs />
     <h1>Review queue</h1>
-    {queue.result.items.length ? <ul className="mt-5 divide-y divide-neutral-200 rounded-xl border border-neutral-200">
-      {queue.result.items.map((item) => <li key={item.id}>
-        <Link className="block px-4 py-3 hover:bg-neutral-50" to={`/support/review/${item.id}`}>
-          <span className="block font-medium">{item.title}</span>
-          <span className="mt-1 flex flex-wrap items-center gap-2 text-sm text-neutral-600">{item.category} <Badge value={item.status} /></span>
-        </Link>
-      </li>)}
-    </ul> : <p className="mt-5">No standalone reports on this page.</p>}
-    {(page > 1 || queue.result.has_more) && <nav aria-label="Review pages" className="mt-4 flex items-center gap-3">
-      <button type="button" className="secondary" disabled={page <= 1} onClick={() => setParams({ page: page - 1 })}>Previous</button>
-      <span>Page {page}</span>
-      <button type="button" className="secondary" disabled={!queue.result.has_more} onClick={() => setParams({ page: page + 1 })}>Next</button>
-    </nav>}
+    <p className="mt-2 text-sm text-neutral-600">Standalone Open and In Progress tickets stay reviewable until linked to an incident or resolved.</p>
+    {!queue.result ? <RequestState {...queue} loading="Loading review queue…" /> : <>
+      {queue.error && <RequestState {...queue} />}
+      {queue.result.items.length ? <ul className="mt-5 divide-y divide-neutral-200 rounded-xl border border-neutral-200">
+        {queue.result.items.map((item) => <li key={item.id}>
+          <Link className="block px-4 py-3 hover:bg-neutral-50" to={`/support/review/${encodeURIComponent(item.id)}`}>
+            <span className="block font-medium hover:underline hover:underline-offset-4">{item.title}</span>
+            <span className="mt-1 flex flex-wrap items-center gap-2 text-sm text-neutral-600">
+              <span>Ticket {item.id}</span>
+              <span aria-hidden="true">·</span>
+              <span>{item.category}</span>
+              <Badge value={item.status} />
+            </span>
+          </Link>
+        </li>)}
+      </ul> : <p className="mt-5 rounded-xl border border-neutral-200 p-6" role="status">No standalone reports on this page.</p>}
+      {(page > 1 || queue.result.has_more) && <nav aria-label="Review pages" className="mt-4 flex items-center gap-3">
+        <button type="button" className="secondary" disabled={page <= 1} onClick={() => setParams({ page: page - 1 })}>Previous</button>
+        <span className="text-sm">Page {page}</span>
+        <button type="button" className="secondary" disabled={!queue.result.has_more} onClick={() => setParams({ page: page + 1 })}>Next</button>
+      </nav>}
+    </>}
   </>;
 }
 
@@ -40,20 +51,40 @@ export function Choice({ label, name, values, value }) {
   </label>;
 }
 
-function NewIncidentForm({ ticket, selected, evidence }) {
+function NewIncidentForm({ ticket, selected, removeSelected, evidence }) {
   const agents = useApi("support/agents/");
   const mutation = useIncidentMutation();
   const navigate = useNavigate();
+  const [formError, setFormError] = useState("");
+
   function submit(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const title = String(form.get("title") || "").trim();
+    const description = String(form.get("description") || "").trim();
+    if (!title || !description) {
+      setFormError("Enter both an incident title and investigation summary.");
+      return;
+    }
+    setFormError("");
     mutation.submit("POST", "incidents/", {
-      ...Object.fromEntries(form), confirmed: form.has("confirmed"), ticket_ids: [ticket.id, ...selected], expected_evidence:evidence,
-    }, (result) => navigate(`/support/incidents/${result.id}`));
+      ...Object.fromEntries(form), title, description,
+      confirmed: form.has("confirmed"), ticket_ids: [ticket.id, ...selected], expected_evidence: evidence,
+    }, (result) => navigate(`/support/incidents/${encodeURIComponent(result.id)}`));
   }
+
   return <form className="mt-6 grid gap-3 rounded-xl border border-neutral-200 p-5" onSubmit={submit}>
     <h2 className="text-lg font-semibold">Create an incident</h2>
-    <p className="text-sm">Selected tickets: {[ticket.id, ...selected].join(", ")}</p>
+    <div className="text-sm">
+      <p>Selected tickets: {[ticket.id, ...selected].join(", ")}</p>
+      {selected.length > 0 && <ul className="mt-2 flex flex-wrap gap-2">
+        {selected.map((candidateId) => <li key={candidateId}>
+          <button type="button" className="secondary" onClick={() => removeSelected(candidateId)}>
+            Remove {candidateId}
+          </button>
+        </li>)}
+      </ul>}
+    </div>
     <label>Incident title<input name="title" defaultValue={ticket.title} maxLength={140} required /></label>
     <label>Investigation summary<textarea name="description" defaultValue={ticket.description.slice(0, 2000)}
       maxLength={2000} rows={3} required /></label>
@@ -69,9 +100,10 @@ function NewIncidentForm({ ticket, selected, evidence }) {
       </select>
     </label>
     {agents.error && <RequestState {...agents} />}
-    <label className="flex items-center gap-2">
-      <input type="checkbox" name="confirmed" required className="!mt-0 !size-4 !min-h-0" /> Confirm these tickets belong to this incident
+    <label className="checkbox-row">
+      <input type="checkbox" name="confirmed" required /> Confirm these tickets belong to this incident
     </label>
+    {formError && <p role="alert" className="feedback">{formError}</p>}
     {mutation.error && <p role="alert" className="feedback">{mutation.error}</p>}
     <button className="primary justify-self-start" disabled={mutation.busy}>Create incident</button>
   </form>;
@@ -81,14 +113,23 @@ function ClassificationForm({ ticket, refresh }) {
   const categories = useApi("categories/");
   const mutation = useIncidentMutation();
   const [category, setCategory] = useState(ticket.category);
+  const [formError, setFormError] = useState("");
   const subtypes = categories.result?.find((item) => item.name === category)?.subcategories ?? [];
   return <details className="mt-4 rounded-xl border border-neutral-200 p-4">
     <summary className="cursor-pointer font-medium">Edit classification</summary>
     <form className="mt-3 grid gap-3" onSubmit={(event) => {
       event.preventDefault();
-      mutation.submit("PATCH", `tickets/${ticket.id}/classification/`, {
-        ...Object.fromEntries(new FormData(event.currentTarget)), expected_revision: ticket.revision,
-        expected_modified: ticket.modified_at,
+      const raw = Object.fromEntries(new FormData(event.currentTarget));
+      const reason = String(raw.reason || "").trim();
+      if (!reason) {
+        setFormError("Enter a reason for this reclassification.");
+        return;
+      }
+      setFormError("");
+      mutation.submit("PATCH", `tickets/${encodeURIComponent(ticket.id)}/classification/`, {
+        ...raw, location: String(raw.location || "").trim(),
+        other_category: String(raw.other_category || "").trim(), reason,
+        expected_revision: ticket.revision, expected_modified: ticket.modified_at,
       }, refresh);
     }}>
       <label>Category<select name="category" value={category} onChange={(event) => setCategory(event.target.value)}>
@@ -102,6 +143,7 @@ function ClassificationForm({ ticket, refresh }) {
       </select></label>
       <label>Location<input name="location" defaultValue={ticket.location} maxLength={140} /></label>
       <label>Reason<input name="reason" maxLength={500} required /></label>
+      {formError && <p role="alert" className="feedback">{formError}</p>}
       {mutation.error && <p role="alert" className="feedback">{mutation.error}</p>}
       <button className="secondary justify-self-start" disabled={mutation.busy || !categories.result}>Save classification</button>
     </form>
@@ -113,18 +155,45 @@ export function TicketReview() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState([]);
-  const [snapshots,setSnapshots] = useState({});
+  const [snapshots, setSnapshots] = useState({});
   const [reject, setReject] = useState("");
-  const ticket = useApi(`tickets/${id}/`);
-  const matches = useApi(`tickets/${id}/matches/`, new URLSearchParams({ q: query }).toString());
+  const [rejectError, setRejectError] = useState("");
+  const ticket = useApi(`tickets/${encodeURIComponent(id)}/`);
+  const matches = useApi(`tickets/${encodeURIComponent(id)}/matches/`, new URLSearchParams({ q: query }).toString());
   const decision = useIncidentMutation();
-  if (!ticket.result) return <RequestState {...ticket} />;
+
+  useEffect(() => {
+    if (!matches.result) return;
+    const visible = new Set(matches.result.items.filter((item) => item.kind === "ticket").map((item) => item.id));
+    setSelection((current) => current.filter((itemId) => visible.has(itemId)));
+    setSnapshots((current) => {
+      const next = {};
+      for (const item of matches.result.items) {
+        if (item.kind === "ticket") next[item.id] = item.evidence;
+      }
+      return Object.keys(current).length || Object.keys(next).length ? next : current;
+    });
+  }, [matches.result]);
+
+  if (!ticket.result) return <>
+    <SupportTabs />
+    <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to="/support/review">Back to review queue</Link>
+    <h1 className="mt-2 break-words">Duplicate review</h1>
+    <RequestState {...ticket} />
+  </>;
+
+  const formKey = [
+    id, ticket.result.revision, ticket.result.category, ticket.result.other_category,
+    ticket.result.subcategory, ticket.result.location, ticket.result.modified_at,
+  ].join("|");
+
   return <>
-    <Link className="underline underline-offset-4" to="/support/review">Back to review queue</Link>
-    <h1 className="mt-4 break-words">{ticket.result.title}</h1>
+    <SupportTabs />
+    <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to="/support/review">Back to review queue</Link>
+    <h1 className="mt-2 break-words">{ticket.result.title}</h1>
+    {ticket.error && <RequestState {...ticket} />}
     <p className="mt-2 text-sm text-neutral-600">Ticket {id} · {ticket.result.category}</p>
-    <ClassificationForm key={id + ticket.result.category + ticket.result.subcategory + ticket.result.location}
-      ticket={ticket.result} refresh={() => { ticket.retry(); matches.retry(); }} />
+    <ClassificationForm key={formKey} ticket={ticket.result} refresh={() => { ticket.retry(); matches.retry(); }} />
     <div className="mt-6 space-y-3">
       <h2 className="text-lg font-semibold">Possible duplicates</h2>
       <p className="text-sm text-neutral-600">Provisional scores. Review each match before confirming a link.</p>
@@ -134,6 +203,7 @@ export function TicketReview() {
         <button className="secondary">Search</button>
       </form>
       {!matches.result ? <RequestState {...matches} loading="Scoring candidates…" /> : <>
+        {matches.error && <RequestState {...matches} />}
         {matches.result.scoring_pending && <div className="feedback" role="status">
           <p>Scoring is temporarily unavailable. You can still search for reports and review them manually.</p>
           <button type="button" className="secondary mt-2" onClick={matches.retry}>Retry scoring</button>
@@ -142,18 +212,22 @@ export function TicketReview() {
         {matches.result.items.length === 0 && <p>No matching candidates in this snapshot.</p>}
         {matches.result.items.map((item) => {
           const key = `${item.kind}/${item.id}`;
+          const badgeTone = ["bulk_confirmation", "review"].includes(item.band) ? "attention" : "neutral";
           return <article key={key} className="rounded-xl border border-neutral-200 p-4">
             <header className="flex flex-wrap items-start justify-between gap-2">
-              <Link className="font-semibold underline underline-offset-4"
-                state={item.kind === "incident" ? { ticketId: id, evidence:matches.result.source_evidence } : undefined}
-                to={item.kind === "incident" ? `/support/incidents/${item.id}` : `/tickets/${item.id}`}>{item.title}</Link>
-              <span className="status" data-tone={["bulk_confirmation", "review"].includes(item.band) ? "attention" : undefined}>{item.score === null ? "Awaiting score"
-                : `${item.score.toFixed(1)} / 100 · ${suggestions[item.band]}`}</span>
+              <Link className="font-semibold hover:underline hover:underline-offset-4"
+                state={item.kind === "incident" ? { ticketId: id, evidence: matches.result.source_evidence } : undefined}
+                to={item.kind === "incident"
+                  ? `/support/incidents/${encodeURIComponent(item.id)}`
+                  : `/tickets/${encodeURIComponent(item.id)}`}>{item.title}</Link>
+              <Badge value={item.band || "Priority pending"} tone={badgeTone}>
+                {item.score === null ? "Awaiting score" : `${item.score.toFixed(1)} / 100 · ${suggestions[item.band]}`}
+              </Badge>
             </header>
             <p className="mt-2 text-sm text-neutral-600">{item.category} · {item.kind} {item.id}</p>
             <p className="mt-2 break-words">{item.description}</p>
             {item.requires_individual_review && <p className="mt-2 text-sm font-medium">Review this candidate individually.</p>}
-            {item.score !== null && <details className="mt-3"><summary className="cursor-pointer">Score breakdown</summary>
+            {item.score !== null && <details className="mt-3"><summary className="cursor-pointer font-medium">Score breakdown</summary>
               <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
                 {Object.entries(item.components).map(([name, value]) => <div key={name}>
                   <dt>{labels[name]}</dt><dd>{value.points === null ? "Unavailable" : `${value.points.toFixed(1)} pts`}</dd>
@@ -161,30 +235,44 @@ export function TicketReview() {
               </dl>
             </details>}
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              {item.kind === "ticket" && <label className="flex items-center gap-2">
-                <input type="checkbox" className="!mt-0 !size-4 !min-h-0" checked={selection.includes(item.id)}
-                  onChange={(event) => {setSnapshots((current)=>({...current,[item.id]:item.evidence})); setSelection((current) => event.target.checked
-                    ? [...current, item.id] : current.filter((value) => value !== item.id));}} /> Include in new incident
+              {item.kind === "ticket" && <label className="checkbox-row">
+                <input type="checkbox" checked={selection.includes(item.id)}
+                  onChange={(event) => {
+                    setSnapshots((current) => ({ ...current, [item.id]: item.evidence }));
+                    setSelection((current) => (event.target.checked
+                      ? [...current, item.id]
+                      : current.filter((value) => value !== item.id)));
+                  }} /> Include in new incident
               </label>}
-              <button type="button" className="secondary" onClick={() => setReject(reject === key ? "" : key)}>Reject suggestion</button>
+              <button type="button" className="secondary" onClick={() => { setReject(reject === key ? "" : key); setRejectError(""); }}>Reject suggestion</button>
             </div>
             {reject === key && <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => {
               event.preventDefault();
-              const reason = new FormData(event.currentTarget).get("reason");
-              decision.submit("POST", `tickets/${id}/matches/`, {
+              const reason = String(new FormData(event.currentTarget).get("reason") || "").trim();
+              if (!reason) {
+                setRejectError("Enter a rejection reason.");
+                return;
+              }
+              setRejectError("");
+              decision.submit("POST", `tickets/${encodeURIComponent(id)}/matches/`, {
                 candidate_kind: item.kind, candidate_id: item.id, reason,
-                expected_evidence:{source:matches.result.source_evidence,candidate:item.evidence},
+                expected_evidence: { source: matches.result.source_evidence, candidate: item.evidence },
               }, () => { setReject(""); setSelection((current) => current.filter((value) => value !== item.id)); matches.retry(); });
             }}>
               <label className="grow">Rejection reason<input name="reason" maxLength={500} required /></label>
               <button className="secondary" disabled={decision.busy}>Confirm rejection</button>
+              {rejectError && <p role="alert" className="feedback w-full">{rejectError}</p>}
               {decision.error && <p role="alert" className="feedback w-full">{decision.error}</p>}
             </form>}
           </article>;
         })}
       </>}
     </div>
-    {matches.result && <NewIncidentForm ticket={ticket.result} selected={selection}
-      evidence={{[ticket.result.id]:matches.result.source_evidence,...Object.fromEntries(selection.map(id=>[id,snapshots[id]]))}} />}
+    {matches.result && <NewIncidentForm
+      ticket={ticket.result}
+      selected={selection}
+      removeSelected={(candidateId) => setSelection((current) => current.filter((value) => value !== candidateId))}
+      evidence={{ [ticket.result.id]: matches.result.source_evidence, ...Object.fromEntries(selection.map((cid) => [cid, snapshots[cid]])) }}
+    />}
   </>;
 }

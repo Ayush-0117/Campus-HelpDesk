@@ -120,5 +120,25 @@ UNFOLD = {
     "SITE_HEADER": "Campus Helpdesk",
     "SITE_URL": "/admin/",
     "THEME": "light",
-    "STYLES": [lambda request: static("accounts/theme.css"), lambda request: static("accounts/unfold-theme.css")],
+    "SITE_FAVICONS": [{"rel": "icon", "type": "image/svg+xml", "href": lambda request: static("accounts/favicon.svg")}],
+    "COLORS": {
+        "primary": {
+            "50": "#edf4ff",
+            "100": "#dbeafe",
+            "200": "#bfdbfe",
+            "300": "#93c5fd",
+            "400": "#60a5fa",
+            "500": "#2563eb",
+            "600": "#1d4ed8",
+            "700": "#1e40af",
+            "800": "#1e3a8a",
+            "900": "#172554",
+            "950": "#0f172a",
+        },
+    },
+    "STYLES": [
+        lambda request: static("accounts/fonts.css"),
+        lambda request: static("accounts/theme.css"),
+        lambda request: static("accounts/unfold-theme.css"),
+    ],
 }

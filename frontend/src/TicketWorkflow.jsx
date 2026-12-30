@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api, message } from "./api.js";
+import { formatLocalDate } from "./dates.js";
 import { newRequestId } from "./requestId.js";
 
 const nextStatus = { Open: "In Progress", "In Progress": "Resolved" };
@@ -11,8 +12,14 @@ export function StatusAction({ ticket, consistent, refresh }) {
   const [busy, setBusy] = useState(false);
   const attempt = useRef(null);
   const pending = useRef(false);
+  const mountedRef = useRef(true);
   const status = nextStatus[ticket.status];
   const resolving = status === "Resolved";
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -34,13 +41,13 @@ export function StatusAction({ ticket, consistent, refresh }) {
       await api.patch(`tickets/${encodeURIComponent(ticket.id)}/status/`, command, {
         headers: { "Idempotency-Key": attempt.current.key },
       });
-      refresh();
+      if (mountedRef.current) refresh();
     } catch (failure) {
       const notes = failure.response?.data?.error?.fields?.resolution_note;
-      setError(notes?.[0] || message(failure));
+      if (mountedRef.current) setError(notes?.[0] || message(failure));
     } finally {
       pending.current = false;
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 
@@ -73,7 +80,7 @@ export function TicketHistory({ history }) {
         {entry.from_status ? `${entry.from_status} → ${entry.status}` : `Created · ${entry.status}`}
       </p>
       <time className="text-sm text-neutral-600" dateTime={entry.occurred_at}>
-        {new Date(entry.occurred_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+        {formatLocalDate(entry.occurred_at)}
       </time>
       {entry.resolution_note && <p className="mt-2 whitespace-pre-wrap break-words">{entry.resolution_note}</p>}
     </li>)}

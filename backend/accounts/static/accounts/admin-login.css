@@ -1,13 +1,15 @@
 body.campus-admin-login { background: var(--campus-sidebar); color: var(--campus-ink); color-scheme: light; }
+.campus-admin-login #page { background: var(--campus-sidebar); }
 .campus-admin-login #login-form {
-  padding: clamp(18px, 5vw, 28px);
+  padding: clamp(20px, 5vw, 30px);
   border: 1px solid var(--campus-border);
   border-radius: 14px;
   background: #fff;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.06), 0 8px 24px rgba(16, 24, 40, 0.04);
 }
 .campus-admin-login #login-form input:not([type="hidden"]) {
   background: #fff;
-  border-color: #92959a;
+  border-color: var(--campus-muted);
   color: var(--campus-ink);
   min-height: 44px;
 }
@@ -18,7 +20,12 @@ body.campus-admin-login { background: var(--campus-sidebar); color: var(--campus
   min-height: 44px;
 }
 .campus-admin-login #login-form button[type="submit"]:hover { background: #363940; }
-.campus-admin-login #login-form :focus-visible {
-  outline: 2px solid var(--campus-blue);
+.campus-admin-login h1,
+.campus-admin-login h2,
+.campus-admin-login .text-primary-600 { color: var(--campus-ink); }
+.campus-admin-login a { color: var(--campus-blue); }
+.campus-admin-login #login-form :focus-visible,
+.campus-admin-login a:focus-visible {
+  outline: 3px solid var(--campus-blue);
   outline-offset: 3px;
 }
