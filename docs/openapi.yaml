@@ -2,1428 +2,1231 @@ openapi: 3.1.0
 info:
   title: Campus Helpdesk browser API
   version: 1.0.0
-  description: Same-origin session APIs. Authenticate with the Django sign-in form and copy the csrftoken cookie
-    to X-CSRFToken on writes. Requester access is scoped before lookup and paging, inaccessible ticket IDs are 404.
-    A repeated operation uses the original key and input. Admin operations use /admin/api and retain the underlying
-    operation permissions.
+  description: >-
+    Same-origin session APIs. Authenticate with the Django sign-in form and copy the
+    csrftoken cookie to X-CSRFToken on writes. Requester access is scoped before lookup
+    and paging; inaccessible ticket IDs return 404. Repeated operations reuse the original
+    Idempotency-Key and payload. Admin operations use /admin/api with Django Admin
+    permission checks; Admin accounts calling /api/* receive 403 admin_workspace_required.
 servers:
-- url: /api
-- url: /admin/api
-  description: Django Admin operational permission required.
+  - url: /api
+    description: Regular Campus portal API (Student, Staff, Support; Admin accounts rejected with 403 admin_workspace_required).
+  - url: /admin/api
+    description: Django Admin operational API. GET /admin/api/support/dashboard/ adds the 7-day IST activity array.
 security:
-- SessionCookie: []
+  - SessionCookie: []
 paths:
   /health/:
-    servers:
-    - url: /api
     get:
+      operationId: getHealth
+      tags: [System]
       summary: Check database and Frappe readiness
-      description: Access requires Campus member.
+      description: Requires an authenticated Campus member (or Admin on /admin/api/health/).
       responses:
         '200':
-          description: OK
+          description: Ready
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': &id001
-          $ref: '#/components/responses/Error'
-        '403': &id002
-          $ref: '#/components/responses/Error'
-        '404': &id003
-          $ref: '#/components/responses/Error'
-        '429': &id004
-          $ref: '#/components/responses/RateLimited'
-        '503': &id005
-          $ref: '#/components/responses/Error'
-        '504': &id006
-          $ref: '#/components/responses/Error'
+              schema: {$ref: '#/components/schemas/HealthResponse'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /me/:
     get:
+      operationId: getMe
+      tags: [Identity]
       summary: Read the signed-in identity and capabilities
-      description: Access requires Campus member.
       responses:
         '200':
-          description: OK
+          description: Signed-in account
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
+              schema: {$ref: '#/components/schemas/MeResponse'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
   /categories/:
     get:
+      operationId: listCategories
+      tags: [Tickets]
       summary: List active category and subtype choices
-      description: Access requires Campus member.
       responses:
         '200':
-          description: OK
+          description: Active categories
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
               schema:
                 type: array
-                items: &id012
-                  type: object
-                  additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
+                items: {$ref: '#/components/schemas/CategoryItem'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /tickets/:
     get:
+      operationId: listTickets
+      tags: [Tickets]
       summary: List tickets, newest first
-      description: Access requires the requester or Support access.
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+        - in: query
+          name: q
+          schema: {type: string, maxLength: 140}
+        - in: query
+          name: scope
+          schema: {type: string, enum: [mine, all]}
+        - in: query
+          name: category
+          schema: {$ref: '#/components/schemas/CategoryName'}
+        - in: query
+          name: status
+          schema: {$ref: '#/components/schemas/TicketStatus'}
       responses:
         '200':
-          description: OK
+          description: Paged ticket list
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/TicketPage'
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - &id013
-        $ref: '#/components/parameters/Page'
-      - &id014
-        $ref: '#/components/parameters/PageSize'
-      - in: query
-        name: q
-        required: false
-        schema:
-          type: string
-          maxLength: 140
-      - in: query
-        name: scope
-        required: false
-        schema:
-          type: string
-          enum:
-          - mine
-          - all
-      - in: query
-        name: category
-        required: false
-        schema: &id008
-          type: string
-      - in: query
-        name: status
-        required: false
-        schema: &id016
-          type: string
-          enum:
-          - Open
-          - In Progress
-          - Resolved
+              schema: {$ref: '#/components/schemas/TicketPage'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
     post:
+      operationId: createTicket
+      tags: [Tickets]
       summary: Create an Open ticket or replay the original create
-      description: Access requires Campus member.
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NewTicket'}
       responses:
         '201':
           description: Created
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema: &id007
-                $ref: '#/components/schemas/TicketMutation'
+              schema: {$ref: '#/components/schemas/TicketMutation'}
         '200':
-          description: OK
+          description: Idempotent replay
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema: *id007
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': &id009
-          $ref: '#/components/responses/Error'
-        '413': &id010
-          $ref: '#/components/responses/Error'
-        '415': &id011
-          $ref: '#/components/responses/Error'
-        '503': *id005
-        '504': *id006
-        '429': *id004
-      parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NewTicket'
+              schema: {$ref: '#/components/schemas/TicketMutation'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /tickets/submission/:
     get:
-      summary: Find a committed submission by its original key
-      description: Access requires the creating account.
+      operationId: lookupSubmission
+      tags: [Tickets]
+      summary: Find a committed submission by its original Idempotency-Key
+      parameters:
+        - {$ref: '#/components/parameters/OperationId'}
       responses:
         '200':
-          description: OK
+          description: Committed ticket reference
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
               schema:
                 type: object
-                required:
-                - id
+                required: [id]
                 properties:
-                  id: *id008
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - $ref: '#/components/parameters/OperationId'
+                  id: {$ref: '#/components/schemas/RecordId'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /tickets/{ticket_id}/:
     parameters:
-    - in: path
-      name: ticket_id
-      required: true
-      schema: *id008
+      - {$ref: '#/components/parameters/TicketId'}
     get:
+      operationId: getTicket
+      tags: [Tickets]
       summary: Read ticket detail
-      description: Access requires the requester or Support access.
       responses:
         '200':
-          description: OK
+          description: Ticket detail
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
+              schema: {$ref: '#/components/schemas/TicketDetail'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /tickets/{ticket_id}/history/:
     parameters:
-    - in: path
-      name: ticket_id
-      required: true
-      schema: *id008
+      - {$ref: '#/components/parameters/TicketId'}
     get:
-      summary: Read persisted history
-      description: Access requires the requester or Support access.
+      operationId: getTicketHistory
+      tags: [Tickets]
+      summary: Read persisted ticket history
       responses:
         '200':
-          description: OK
+          description: Ordered event history and consistency flag
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
+              schema: {$ref: '#/components/schemas/TicketHistoryResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /tickets/{ticket_id}/status/:
     parameters:
-    - in: path
-      name: ticket_id
-      required: true
-      schema: *id008
+      - {$ref: '#/components/parameters/TicketId'}
     patch:
+      operationId: transitionTicketStatus
+      tags: [Tickets]
       summary: Apply or replay a status transition
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TicketMutation'
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
       parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: '#/components/schemas/StatusTransition'
-  /tickets/{ticket_id}/files/:
-    parameters:
-    - in: path
-      name: ticket_id
-      required: true
-      schema: *id008
-    get:
-      summary: List private image metadata
-      description: Access requires the requester or Support access.
+            schema: {$ref: '#/components/schemas/StatusTransition'}
       responses:
         '200':
-          description: OK
+          description: Updated or replayed ticket status
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TicketMutation'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /tickets/{ticket_id}/files/:
+    parameters:
+      - {$ref: '#/components/parameters/TicketId'}
+    get:
+      operationId: listTicketFiles
+      tags: [Files]
+      summary: List private image metadata
+      responses:
+        '200':
+          description: Image list
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
               schema:
                 type: array
-                items: *id012
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
+                items: {$ref: '#/components/schemas/ImageMetadata'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
     post:
+      operationId: uploadTicketImage
+      tags: [Files]
       summary: Attach one private still image, up to 5 MiB
-      description: Access requires the requester or Support access.
-      responses:
-        '201':
-          description: Created
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
       parameters:
-      - $ref: '#/components/parameters/CSRF'
+        - {$ref: '#/components/parameters/CSRF'}
       requestBody:
         required: true
         content:
           multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/ImageUpload'
+            schema: {$ref: '#/components/schemas/ImageUpload'}
+      responses:
+        '201':
+          description: Image attached
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ImageMetadata'}
+        '200':
+          description: Idempotent replay
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ImageMetadata'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /tickets/{ticket_id}/files/{file_id}/:
     parameters:
-    - in: path
-      name: ticket_id
-      required: true
-      schema: *id008
-    - in: path
-      name: file_id
-      required: true
-      schema: *id008
+      - {$ref: '#/components/parameters/TicketId'}
+      - {$ref: '#/components/parameters/FileId'}
     get:
-      summary: Read an authorized private image
-      description: Access requires the requester or Support access.
+      operationId: getTicketImage
+      tags: [Files]
+      summary: Read an authorized private image (shares the 90/min resource rate bucket)
       responses:
         '200':
-          description: OK
+          description: Image bytes
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
-            image/png:
-              schema:
-                type: string
-                format: binary
-            image/jpeg:
-              schema:
-                type: string
-                format: binary
-            image/webp:
-              schema:
-                type: string
-                format: binary
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-  /support/dashboard/:
-    get:
-      summary: Read operational summary
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-  /support/agents/:
-    get:
-      summary: List eligible agents
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-  /support/tickets/:
-    get:
-      summary: List all Campus tickets
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - *id013
-      - *id014
-      - in: query
-        name: q
-        required: false
-        schema: *id008
-      - in: query
-        name: state
-        required: false
-        schema: *id008
-      - in: query
-        name: category
-        required: false
-        schema: *id008
-      - in: query
-        name: priority
-        required: false
-        schema: *id008
-      - in: query
-        name: assignee
-        required: false
-        schema: *id008
-      - in: query
-        name: incident
-        required: false
-        schema: *id008
-      - in: query
-        name: sort
-        required: false
-        schema: *id008
-  /support/queue/:
-    get:
-      summary: List active operational work
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - *id013
-      - *id014
-      - in: query
-        name: q
-        required: false
-        schema: *id008
-      - in: query
-        name: state
-        required: false
-        schema: *id008
-      - in: query
-        name: category
-        required: false
-        schema: *id008
-      - in: query
-        name: priority
-        required: false
-        schema: *id008
-      - in: query
-        name: assignee
-        required: false
-        schema: *id008
-      - in: query
-        name: incident
-        required: false
-        schema: *id008
-      - in: query
-        name: sort
-        required: false
-        schema: *id008
-  /support/review/:
-    get:
-      summary: List standalone active tickets for review
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - *id013
-      - *id014
-  /incidents/:
-    get:
-      summary: List incidents
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - in: query
-        name: state
-        required: false
-        schema: *id008
-      - in: query
-        name: owner
-        required: false
-        schema: *id008
-      - in: query
-        name: priority
-        required: false
-        schema: *id008
-    post:
-      summary: Create a reviewed incident
-      description: Access requires Support access.
-      responses:
-        '201':
-          description: Created
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
-      parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: *id012
-  /incidents/{incident_id}/:
-    parameters:
-    - in: path
-      name: incident_id
-      required: true
-      schema: *id008
-    get:
-      summary: Read incident detail
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-    patch:
-      summary: Change incident assignment or triage
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
-      parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: *id012
-  /batches/{batch_id}/:
-    parameters:
-    - in: path
-      name: batch_id
-      required: true
-      schema: *id008
-    get:
-      summary: Read committed batch progress
-      description: Access requires Support access.
-      parameters:
-      - $ref: '#/components/parameters/BatchFailureStart'
-      - $ref: '#/components/parameters/BatchFailureLimit'
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BatchProgress'
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
+            image/png: {schema: {type: string, format: binary}}
+            image/jpeg: {schema: {type: string, format: binary}}
+            image/webp: {schema: {type: string, format: binary}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /tickets/{ticket_id}/priority/:
     parameters:
-    - in: path
-      name: ticket_id
-      required: true
-      schema: *id008
+      - {$ref: '#/components/parameters/TicketId'}
     get:
-      summary: Read priority breakdown
-      description: Access requires Support access.
+      operationId: getTicketPriority
+      tags: [Priority]
+      summary: Read ticket priority breakdown
       responses:
         '200':
-          description: OK
+          description: Ticket priority snapshot
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
+              schema: {$ref: '#/components/schemas/TicketPriorityResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
     patch:
-      summary: Update or refresh ticket priority
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
+      operationId: updateTicketPriority
+      tags: [Priority]
+      summary: Update or refresh ticket priority (rejects Resolved tickets with 409 INVALID_TRANSITION)
       parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id012
+            schema: {$ref: '#/components/schemas/TicketTriage'}
+      responses:
+        '200':
+          description: Updated ticket priority
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GenericRecord'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /tickets/{ticket_id}/matches/:
     parameters:
-    - in: path
-      name: ticket_id
-      required: true
-      schema: *id008
+      - {$ref: '#/components/parameters/TicketId'}
     get:
-      summary: Rank related reports
-      description: Access requires Support access.
+      operationId: getTicketMatches
+      tags: [Review]
+      summary: Rank related reports and incidents
+      parameters:
+        - in: query
+          name: q
+          schema: {type: string, maxLength: 140}
       responses:
         '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - in: query
-        name: q
-        required: false
-        schema:
-          type: string
-          maxLength: 140
-    post:
-      summary: Record a duplicate review decision
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
-      parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: *id012
-  /support/refresh/:
-    post:
-      summary: Refresh saved queue priority
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
-      parameters:
-      - $ref: '#/components/parameters/CSRF'
-  /incidents/{incident_id}/members/:
-    parameters:
-    - in: path
-      name: incident_id
-      required: true
-      schema: *id008
-    post:
-      summary: Confirm a reviewed membership change
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
-      parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: *id012
-  /batches/{batch_id}/retry/:
-    parameters:
-    - in: path
-      name: batch_id
-      required: true
-      schema: *id008
-    post:
-      summary: Reconcile batch outcomes
-      description: Access requires Support access. Repeated requests within 30 seconds share the last queue request.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BatchProgress'
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
-      parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/BatchFailureStart'
-      - $ref: '#/components/parameters/BatchFailureLimit'
-  /incidents/{incident_id}/batches/{batch_id}/retry-item/:
-    parameters:
-    - $ref: '#/components/parameters/BatchIncidentId'
-    - $ref: '#/components/parameters/RecoveryBatchId'
-    post:
-      summary: Retry one failed batch item using its original operation ID
-      description: Requires Support access and consistent ticket history. Use the current ticket revision.
-      parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [ticket_id, expected_revision, reason]
-              properties:
-                ticket_id: {$ref: '#/components/schemas/BatchRecordId'}
-                expected_revision: {type: integer, minimum: 1, maximum: 3}
-                reason: {$ref: '#/components/schemas/BatchRecoveryReason'}
-      responses:
-        '202':
-          description: Failed item reset to Pending and scheduled after commit.
+          description: Candidate ranking
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                required: [batch_id, ticket_id, expected_revision, outcome]
-                properties:
-                  batch_id: {$ref: '#/components/schemas/BatchRecordId'}
-                  ticket_id: {$ref: '#/components/schemas/BatchRecordId'}
-                  expected_revision: {type: integer, minimum: 1, maximum: 3}
-                  outcome: {const: Pending}
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '429': *id004
-        '503': *id005
-        '504': *id006
-  /incidents/{incident_id}/batches/{batch_id}/abort/:
-    parameters:
-    - $ref: '#/components/parameters/BatchIncidentId'
-    - $ref: '#/components/parameters/RecoveryBatchId'
+              schema: {$ref: '#/components/schemas/MatchListResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
     post:
-      summary: Abort an active batch that has failed items
-      description: Requires Support access. Releases the incident and preserves committed ticket outcomes and history.
+      operationId: rejectMatch
+      tags: [Review]
+      summary: Record a duplicate review rejection
       parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [expected_incident_revision, reason]
-              properties:
-                expected_incident_revision: {type: integer, minimum: 1}
-                reason: {$ref: '#/components/schemas/BatchRecoveryReason'}
+            schema: {$ref: '#/components/schemas/Reject'}
       responses:
         '200':
-          description: Batch aborted and incident unlocked.
+          description: Rejection persisted
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                required: [batch_id, state, incident_state, revision, counts]
-                properties:
-                  batch_id: {$ref: '#/components/schemas/BatchRecordId'}
-                  state: {const: Aborted}
-                  incident_state: {enum: [Open, In Progress]}
-                  revision: {type: integer, minimum: 1}
-                  counts: {$ref: '#/components/schemas/BatchCounts'}
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '429': *id004
-        '503': *id005
-        '504': *id006
+              schema: {$ref: '#/components/schemas/GenericRecord'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /tickets/{ticket_id}/classification/:
     parameters:
-    - in: path
-      name: ticket_id
-      required: true
-      schema: *id008
+      - {$ref: '#/components/parameters/TicketId'}
     patch:
-      summary: Reclassify a ticket with reason and revision
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
+      operationId: classifyTicket
+      tags: [Review]
+      summary: Reclassify a ticket with reason and revision (locked during active batch)
       parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id012
-  /incidents/{incident_id}/start/:
-    parameters:
-    - in: path
-      name: incident_id
-      required: true
-      schema: *id008
-    get:
-      summary: Preview incident start
-      description: Access requires Support access.
+            schema: {$ref: '#/components/schemas/Classification'}
       responses:
         '200':
-          description: OK
+          description: Classification updated
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-    post:
-      summary: Queue reviewed incident start
-      description: Access requires Support access.
+              schema: {$ref: '#/components/schemas/GenericRecord'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /support/dashboard/:
+    get:
+      operationId: getSupportDashboard
+      tags: [Support]
+      summary: Read operational summary (ignores query params; /admin/api/ returns 7-day IST activity)
       responses:
-        '202':
-          description: Accepted
+        '200':
+          description: Summary counts
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DashboardSummary'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /support/agents/:
+    get:
+      operationId: listSupportAgents
+      tags: [Support]
+      summary: List eligible support agents
+      responses:
+        '200':
+          description: Active support agents
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
+                type: array
+                items: {$ref: '#/components/schemas/AgentItem'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+  /support/tickets/:
+    get:
+      operationId: listSupportTickets
+      tags: [Support]
+      summary: List all Campus tickets with filters and priority/newest sorting
       parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+        - in: query
+          name: q
+          schema: {type: string, maxLength: 140}
+        - in: query
+          name: state
+          schema: {type: string, enum: [Open, In Progress, Resolving, Resolved]}
+        - in: query
+          name: category
+          schema: {$ref: '#/components/schemas/CategoryName'}
+        - in: query
+          name: priority
+          schema: {$ref: '#/components/schemas/PriorityBand'}
+        - in: query
+          name: assignee
+          schema: {type: string, format: uuid}
+        - in: query
+          name: incident
+          schema: {$ref: '#/components/schemas/RecordId'}
+        - in: query
+          name: sort
+          schema: {type: string, enum: [priority, newest]}
+      responses:
+        '200':
+          description: Paged support tickets
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/QueuePage'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /support/queue/:
+    get:
+      operationId: getSupportQueue
+      tags: [Support]
+      summary: List active operational work grouped by incident
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+        - in: query
+          name: q
+          schema: {type: string, maxLength: 140}
+        - in: query
+          name: state
+          schema: {type: string, enum: [Open, In Progress, Resolving, Resolved]}
+        - in: query
+          name: category
+          schema: {$ref: '#/components/schemas/CategoryName'}
+        - in: query
+          name: priority
+          schema: {$ref: '#/components/schemas/PriorityBand'}
+        - in: query
+          name: assignee
+          schema: {type: string, format: uuid}
+        - in: query
+          name: incident
+          schema: {$ref: '#/components/schemas/RecordId'}
+        - in: query
+          name: sort
+          schema: {type: string, enum: [priority, newest]}
+      responses:
+        '200':
+          description: Active work queue
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/QueuePage'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /support/review/:
+    get:
+      operationId: getReviewQueue
+      tags: [Review]
+      summary: List standalone active tickets awaiting review
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/PageSize'}
+      responses:
+        '200':
+          description: Paged review queue
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewQueuePage'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /support/refresh/:
+    post:
+      operationId: refreshSupportQueue
+      tags: [Support]
+      summary: Refresh saved queue priority (bounded batch within request deadline)
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      responses:
+        '200':
+          description: Refresh progress
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RefreshResponse'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /incidents/:
+    get:
+      operationId: listIncidents
+      tags: [Incidents]
+      summary: List incidents using SQL filtering and pagination
+      parameters:
+        - in: query
+          name: state
+          schema: {type: string, enum: [Active, Open, In Progress, Resolving, Resolved]}
+        - in: query
+          name: owner
+          schema: {type: string, format: uuid}
+        - in: query
+          name: priority
+          schema: {$ref: '#/components/schemas/PriorityBand'}
+        - in: query
+          name: category
+          schema: {$ref: '#/components/schemas/CategoryName'}
+        - {$ref: '#/components/parameters/Page'}
+        - in: query
+          name: page_size
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Paged incident list
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IncidentListResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createIncident
+      tags: [Incidents]
+      summary: Create a reviewed incident
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required:
-              - expected_revision
-              - preview_key
-              properties:
-                expected_revision: &id015
-                  type: integer
-                  minimum: 1
-                preview_key:
-                  type: string
-                  pattern: ^[a-f0-9]{64}$
-                resolution_note:
-                  type: string
-                  maxLength: 2000
-  /incidents/{incident_id}/resolve/:
-    parameters:
-    - in: path
-      name: incident_id
-      required: true
-      schema: *id008
-    get:
-      summary: Preview incident resolve
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-    post:
-      summary: Queue reviewed incident resolve
-      description: Access requires Support access.
-      responses:
-        '202':
-          description: Accepted
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
-      parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - expected_revision
-              - preview_key
-              properties:
-                expected_revision: *id015
-                preview_key:
-                  type: string
-                  pattern: ^[a-f0-9]{64}$
-                resolution_note:
-                  type: string
-                  maxLength: 2000
-  /publications/:
-    get:
-      summary: Read scoped publications
-      description: Access requires audience membership.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - in: query
-        name: kind
-        required: false
-        schema:
-          type: string
-          enum:
-          - Notice
-          - Report
-          default: Notice
-      - $ref: '#/components/parameters/Page'
-  /publications/{publication_id}/:
-    parameters:
-    - in: path
-      name: publication_id
-      required: true
-      schema: *id008
-    get:
-      summary: Read scoped publications
-      description: Access requires audience membership.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - in: query
-        name: kind
-        required: false
-        schema:
-          type: string
-          enum:
-          - Notice
-          - Report
-          default: Notice
-  /support/publications/:
-    get:
-      summary: Read scoped publications
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - in: query
-        name: kind
-        required: false
-        schema:
-          type: string
-          enum:
-          - Notice
-          - Report
-          default: Notice
-      - $ref: '#/components/parameters/Page'
-    post:
-      summary: Save a publication draft
-      description: Access requires Support access.
+            schema: {$ref: '#/components/schemas/NewIncident'}
       responses:
         '201':
-          description: Created
+          description: Incident created
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: true
+              schema: {$ref: '#/components/schemas/IncidentDetail'}
         '200':
-          description: OK
+          description: Idempotent replay
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
+              schema: {$ref: '#/components/schemas/IncidentDetail'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /incidents/{incident_id}/:
+    parameters:
+      - {$ref: '#/components/parameters/IncidentId'}
+    get:
+      operationId: getIncident
+      tags: [Incidents]
+      summary: Read incident detail
+      responses:
+        '200':
+          description: Incident detail
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IncidentDetail'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: updateIncident
+      tags: [Incidents]
+      summary: Change incident assignment, impact, or override (no-op refresh preserves revision)
       parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id012
+            schema: {$ref: '#/components/schemas/UpdateIncident'}
+      responses:
+        '200':
+          description: Updated incident detail
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IncidentDetail'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /incidents/{incident_id}/members/:
+    parameters:
+      - {$ref: '#/components/parameters/IncidentId'}
+    post:
+      operationId: updateIncidentMembers
+      tags: [Incidents]
+      summary: Confirm a reviewed ticket link or unlink
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Membership'}
+      responses:
+        '200':
+          description: Updated incident membership
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GenericRecord'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /incidents/{incident_id}/start/:
+    parameters:
+      - {$ref: '#/components/parameters/IncidentId'}
+    get:
+      operationId: previewIncidentStart
+      tags: [Batches]
+      summary: Preview incident start
+      responses:
+        '200':
+          description: Member eligibility preview
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BatchPreview'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: startIncidentBatch
+      tags: [Batches]
+      summary: Queue reviewed incident start (resolution_note must be absent/empty)
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BatchCommand'}
+      responses:
+        '202':
+          description: Batch accepted
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GenericRecord'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /incidents/{incident_id}/resolve/:
+    parameters:
+      - {$ref: '#/components/parameters/IncidentId'}
+    get:
+      operationId: previewIncidentResolve
+      tags: [Batches]
+      summary: Preview incident resolve
+      responses:
+        '200':
+          description: Member eligibility preview
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BatchPreview'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: resolveIncidentBatch
+      tags: [Batches]
+      summary: Queue reviewed incident resolve (nonblank resolution_note required)
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BatchCommand'}
+      responses:
+        '202':
+          description: Batch accepted
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GenericRecord'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /incidents/{incident_id}/batches/{batch_id}/retry-item/:
+    parameters:
+      - {$ref: '#/components/parameters/IncidentId'}
+      - {$ref: '#/components/parameters/BatchId'}
+    post:
+      operationId: retryBatchItem
+      tags: [Batches]
+      summary: Retry one failed batch item using its original operation ID
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RetryBatchItem'}
+      responses:
+        '202':
+          description: Failed item reset to Pending and scheduled after commit
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RetryBatchItemResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /incidents/{incident_id}/batches/{batch_id}/abort/:
+    parameters:
+      - {$ref: '#/components/parameters/IncidentId'}
+      - {$ref: '#/components/parameters/BatchId'}
+    post:
+      operationId: abortBatch
+      tags: [Batches]
+      summary: Abort an active batch that has failed items
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AbortBatch'}
+      responses:
+        '200':
+          description: Batch aborted and incident unlocked
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AbortBatchResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /batches/{batch_id}/:
+    parameters:
+      - {$ref: '#/components/parameters/BatchId'}
+    get:
+      operationId: getBatch
+      tags: [Batches]
+      summary: Read committed batch progress
+      parameters:
+        - {$ref: '#/components/parameters/BatchFailureStart'}
+        - {$ref: '#/components/parameters/BatchFailureLimit'}
+      responses:
+        '200':
+          description: Batch progress
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BatchProgress'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /batches/{batch_id}/retry/:
+    parameters:
+      - {$ref: '#/components/parameters/BatchId'}
+    post:
+      operationId: reconcileBatch
+      tags: [Batches]
+      summary: Reconcile batch outcomes (30s cooldown per batch)
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/BatchFailureStart'}
+        - {$ref: '#/components/parameters/BatchFailureLimit'}
+      responses:
+        '200':
+          description: Reconciled batch progress
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BatchProgress'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /publications/:
+    get:
+      operationId: listPublications
+      tags: [Publications]
+      summary: Read scoped published notices or reports
+      parameters:
+        - in: query
+          name: kind
+          schema: {type: string, enum: [Notice, Report], default: Notice}
+        - {$ref: '#/components/parameters/Page'}
+      responses:
+        '200':
+          description: Scoped publication page
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicationPage'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /publications/{publication_id}/:
+    parameters:
+      - {$ref: '#/components/parameters/PublicationId'}
+    get:
+      operationId: getPublication
+      tags: [Publications]
+      summary: Read one scoped published notice or report
+      parameters:
+        - in: query
+          name: kind
+          schema: {type: string, enum: [Notice, Report], default: Notice}
+      responses:
+        '200':
+          description: Publication detail
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicationItem'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /support/publications/:
+    get:
+      operationId: listSupportPublications
+      tags: [Publications]
+      summary: List publications for Support editing
+      parameters:
+        - in: query
+          name: kind
+          schema: {type: string, enum: [Notice, Report], default: Notice}
+        - {$ref: '#/components/parameters/Page'}
+      responses:
+        '200':
+          description: Editor publication page
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicationPage'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createPublication
+      tags: [Publications]
+      summary: Save a publication draft
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PublicationChange'}
+      responses:
+        '201':
+          description: Draft saved
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GenericRecord'}
+        '200':
+          description: Idempotent replay
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GenericRecord'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /support/publications/{publication_id}/:
     parameters:
-    - in: path
-      name: publication_id
-      required: true
-      schema: *id008
+      - {$ref: '#/components/parameters/PublicationId'}
     get:
-      summary: Read scoped publications
-      description: Access requires Support access.
+      operationId: getSupportPublication
+      tags: [Publications]
+      summary: Read one publication for Support editing
+      parameters:
+        - in: query
+          name: kind
+          schema: {type: string, enum: [Notice, Report], default: Notice}
       responses:
         '200':
-          description: OK
+          description: Editor publication detail
           headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '429': *id004
-        '503': *id005
-        '504': *id006
-      parameters:
-      - in: query
-        name: kind
-        required: false
-        schema:
-          type: string
-          enum:
-          - Notice
-          - Report
-          default: Notice
+              schema: {$ref: '#/components/schemas/PublicationItem'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
     patch:
+      operationId: updatePublication
+      tags: [Publications]
       summary: Save, publish, correct, or archive a publication
-      description: Access requires Support access.
-      responses:
-        '200':
-          description: OK
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestId'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '400': *id001
-        '403': *id002
-        '404': *id003
-        '409': *id009
-        '413': *id010
-        '415': *id011
-        '503': *id005
-        '504': *id006
-        '429': *id004
       parameters:
-      - $ref: '#/components/parameters/CSRF'
-      - $ref: '#/components/parameters/OperationId'
+        - {$ref: '#/components/parameters/CSRF'}
+        - {$ref: '#/components/parameters/OperationId'}
       requestBody:
         required: true
         content:
           application/json:
-            schema: *id012
+            schema: {$ref: '#/components/schemas/PublicationChange'}
+      responses:
+        '200':
+          description: Publication updated
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GenericRecord'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     SessionCookie:
@@ -1432,18 +1235,33 @@ components:
       name: sessionid
   headers:
     RequestId:
-      schema: *id008
+      schema: {type: string}
   parameters:
-    BatchIncidentId:
+    TicketId:
+      in: path
+      name: ticket_id
+      required: true
+      schema: {$ref: '#/components/schemas/RecordId'}
+    FileId:
+      in: path
+      name: file_id
+      required: true
+      schema: {$ref: '#/components/schemas/RecordId'}
+    IncidentId:
       in: path
       name: incident_id
       required: true
-      schema: {$ref: '#/components/schemas/BatchRecordId'}
-    RecoveryBatchId:
+      schema: {$ref: '#/components/schemas/RecordId'}
+    BatchId:
       in: path
       name: batch_id
       required: true
-      schema: {$ref: '#/components/schemas/BatchRecordId'}
+      schema: {$ref: '#/components/schemas/RecordId'}
+    PublicationId:
+      in: path
+      name: publication_id
+      required: true
+      schema: {$ref: '#/components/schemas/RecordId'}
     BatchFailureStart:
       in: query
       name: failure_start
@@ -1456,42 +1274,405 @@ components:
     Page:
       in: query
       name: page
-      required: false
-      schema:
-        type: integer
-        minimum: 1
-        maximum: 10000
-        default: 1
+      schema: {type: integer, minimum: 1, maximum: 10000, default: 1}
     PageSize:
       in: query
       name: page_size
-      required: false
-      schema:
-        type: integer
-        minimum: 1
-        maximum: 100
-        default: 20
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
     CSRF:
       in: header
       name: X-CSRFToken
       required: true
-      schema: *id008
+      schema: {type: string}
     OperationId:
       in: header
       name: Idempotency-Key
       required: true
-      schema: &id017
-        type: string
-        format: uuid
+      schema: {type: string, format: uuid}
   schemas:
-    BatchRecordId:
+    RecordId:
       type: string
       pattern: '^[A-Za-z0-9_-]{1,140}$'
+    CategoryName:
+      type: string
+      enum:
+        - Academic Systems
+        - Campus Network
+        - Accounts & Access
+        - Email & Collaboration
+        - Library Systems
+        - Fees & Payments
+        - Hostel & Residence
+        - Labs & Devices
+        - Campus Services
+        - Accessibility
+        - Software
+        - Administrative Systems
+        - Other
+    TicketStatus:
+      type: string
+      enum: [Open, In Progress, Resolved]
+    PriorityBand:
+      type: string
+      enum: [Low, Medium, High, Urgent]
+    ServiceLevel:
+      type: string
+      enum: [ordinary, shared_lab, campus_identity, live_exam]
+    SeverityLevel:
+      type: string
+      enum: [minor, degraded, blocked, outage]
+    UrgencyLevel:
+      type: string
+      enum: [routine, day, active]
+    NoticeType:
+      type: string
+      enum: [Announcement, Outage, Maintenance, Investigation update, Restoration update, Urgent alert]
     BatchRecoveryReason:
       type: string
       minLength: 1
       maxLength: 500
       pattern: '\S'
+    GenericRecord:
+      type: object
+      additionalProperties: true
+    HealthResponse:
+      type: object
+      required: [state]
+      properties:
+        state: {type: string, const: ready}
+    MeResponse:
+      type: object
+      required: [uuid, email, display_name, groups, capabilities]
+      properties:
+        uuid: {type: string, format: uuid}
+        email: {type: string, format: email}
+        display_name: {type: string}
+        groups:
+          type: array
+          items: {type: string}
+        capabilities:
+          type: object
+          required: [read_all_tickets, admin]
+          properties:
+            read_all_tickets: {type: boolean}
+            admin: {type: boolean}
+    CategoryItem:
+      type: object
+      required: [name, subcategories]
+      properties:
+        name: {$ref: '#/components/schemas/CategoryName'}
+        subcategories:
+          type: array
+          items: {type: string}
+    AgentItem:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+    TicketSummary:
+      type: object
+      required: [id, title, category, status, created_at]
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        title: {type: string}
+        category: {$ref: '#/components/schemas/CategoryName'}
+        status: {$ref: '#/components/schemas/TicketStatus'}
+        created_at: {type: string, format: date-time}
+    TicketDetail:
+      type: object
+      required: [id, title, description, category, status, requester_email, created_at, modified_at, revision]
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        title: {type: string}
+        description: {type: string}
+        category: {$ref: '#/components/schemas/CategoryName'}
+        subcategory: {type: string}
+        other_category: {type: string}
+        location: {type: string}
+        status: {$ref: '#/components/schemas/TicketStatus'}
+        requester_email: {type: string, format: email}
+        follow_up_of: {type: [string, 'null']}
+        created_at: {type: string, format: date-time}
+        modified_at: {type: string, format: date-time}
+        revision: {type: integer, minimum: 1}
+    TicketEvent:
+      type: object
+      required: [revision, from_status, status, occurred_at, resolution_note]
+      properties:
+        revision: {type: integer, minimum: 1, maximum: 3}
+        from_status: {type: [string, 'null']}
+        status: {$ref: '#/components/schemas/TicketStatus'}
+        occurred_at: {type: string, format: date-time}
+        resolution_note: {type: [string, 'null']}
+    TicketHistoryResponse:
+      type: object
+      required: [items, consistent]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/TicketEvent'}
+        consistent: {type: boolean}
+    TicketMutation:
+      type: object
+      required: [id, status, revision]
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        status: {$ref: '#/components/schemas/TicketStatus'}
+        revision: {type: integer, minimum: 1}
+        event: {$ref: '#/components/schemas/TicketEvent'}
+    TicketPage:
+      type: object
+      required: [items, page, has_more]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/TicketSummary'}
+        page: {type: integer}
+        has_more: {type: boolean}
+    NewTicket:
+      type: object
+      additionalProperties: false
+      required: [title, description, category, requester_email]
+      description: >-
+        Single-line text constraints apply to title, location, and other_category.
+        other_category is required iff category == "Other". requester_email must match
+        the signed-in session email. follow_up_of must reference an owned Resolved ticket.
+      properties:
+        title: {type: string, minLength: 1, maxLength: 140}
+        description: {type: string, minLength: 1, maxLength: 5000}
+        category: {$ref: '#/components/schemas/CategoryName'}
+        requester_email: {type: string, format: email, maxLength: 254}
+        subcategory: {type: string, maxLength: 100}
+        other_category: {type: string, maxLength: 100}
+        location: {type: string, maxLength: 140}
+        follow_up_of: {$ref: '#/components/schemas/RecordId'}
+    StatusTransition:
+      type: object
+      additionalProperties: false
+      required: [status, expected_revision]
+      description: resolution_note is required and nonblank iff status == "Resolved"; forbidden otherwise.
+      properties:
+        status: {$ref: '#/components/schemas/TicketStatus'}
+        expected_revision: {type: integer, minimum: 1, maximum: 3}
+        resolution_note: {type: string, maxLength: 2000}
+    ImageUpload:
+      type: object
+      required: [file, upload_id]
+      properties:
+        file: {type: string, format: binary}
+        upload_id: {type: string, format: uuid}
+    ImageMetadata:
+      type: object
+      required: [id, name]
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        name: {type: string}
+        size: {type: integer, minimum: 0}
+    PriorityOverride:
+      type: object
+      additionalProperties: false
+      required: [band, reason, expires_at]
+      properties:
+        band: {$ref: '#/components/schemas/PriorityBand'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+        expires_at: {type: string, format: date-time}
+    TicketTriage:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, expected_modified]
+      properties:
+        expected_revision: {type: integer, minimum: 1}
+        expected_modified: {type: string, format: date-time}
+        severity: {$ref: '#/components/schemas/SeverityLevel'}
+        urgency: {$ref: '#/components/schemas/UrgencyLevel'}
+        service: {$ref: '#/components/schemas/ServiceLevel'}
+        override:
+          oneOf:
+            - {$ref: '#/components/schemas/PriorityOverride'}
+            - {type: 'null'}
+        reason: {type: string, maxLength: 500}
+    TicketPriorityResponse:
+      type: object
+      required: [own, effective, saved, triage, service, triaged, incident, pending, modified_at, revision, service_conflict]
+      properties:
+        own: {type: [object, 'null'], additionalProperties: true}
+        effective: {type: [object, 'null'], additionalProperties: true}
+        saved: {type: [object, 'null'], additionalProperties: true}
+        triage: {type: object, additionalProperties: true}
+        service: {$ref: '#/components/schemas/ServiceLevel'}
+        triaged: {type: boolean}
+        incident: {type: [string, 'null']}
+        pending: {type: boolean}
+        modified_at: {type: string, format: date-time}
+        revision: {type: integer, minimum: 1}
+        service_conflict: {type: boolean}
+    MatchListResponse:
+      type: object
+      required: [items, scoring_pending, truncated, source_evidence]
+      properties:
+        items:
+          type: array
+          items: {type: object, additionalProperties: true}
+        scoring_pending: {type: boolean}
+        truncated: {type: boolean}
+        source_evidence: {type: string}
+    Reject:
+      type: object
+      additionalProperties: false
+      required: [candidate_kind, candidate_id, reason]
+      properties:
+        expected_evidence:
+          type: object
+          additionalProperties: {type: string, maxLength: 160}
+        candidate_kind: {type: string, enum: [ticket, incident]}
+        candidate_id: {$ref: '#/components/schemas/RecordId'}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    Classification:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, expected_modified, category, reason]
+      properties:
+        expected_revision: {type: integer, minimum: 1}
+        expected_modified: {type: string, format: date-time}
+        category: {$ref: '#/components/schemas/CategoryName'}
+        subcategory: {type: string, maxLength: 100}
+        location: {type: string, maxLength: 140}
+        other_category: {type: string, maxLength: 100}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    NewIncident:
+      type: object
+      additionalProperties: false
+      required: [title, description, service, severity, urgency, assignee_uuid, ticket_ids, confirmed]
+      properties:
+        expected_evidence:
+          type: object
+          additionalProperties: {type: string, maxLength: 160}
+        title: {type: string, minLength: 1, maxLength: 140}
+        description: {type: string, minLength: 1, maxLength: 2000}
+        service: {$ref: '#/components/schemas/ServiceLevel'}
+        severity: {$ref: '#/components/schemas/SeverityLevel'}
+        urgency: {$ref: '#/components/schemas/UrgencyLevel'}
+        assignee_uuid: {type: string, format: uuid}
+        ticket_ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/RecordId'}
+        confirmed: {type: boolean, const: true}
+    UpdateIncident:
+      type: object
+      additionalProperties: false
+      required: [expected_revision]
+      properties:
+        expected_revision: {type: integer, minimum: 1}
+        reason: {type: string, maxLength: 500}
+        service: {$ref: '#/components/schemas/ServiceLevel'}
+        severity: {$ref: '#/components/schemas/SeverityLevel'}
+        urgency: {$ref: '#/components/schemas/UrgencyLevel'}
+        assignee_uuid: {type: string, format: uuid}
+        override:
+          oneOf:
+            - {$ref: '#/components/schemas/PriorityOverride'}
+            - {type: 'null'}
+    Membership:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, action, ticket_ids, confirmed]
+      properties:
+        expected_evidence:
+          type: object
+          additionalProperties: {type: string, maxLength: 160}
+        expected_revision: {type: integer, minimum: 1}
+        action: {type: string, enum: [link, unlink]}
+        ticket_ids:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/RecordId'}
+        confirmed: {type: boolean, const: true}
+        reason: {type: string, maxLength: 500}
+    IncidentDetail:
+      type: object
+      required: [id, title, state, revision, priority, tickets]
+      additionalProperties: true
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        title: {type: string}
+        state: {type: string, enum: [Open, In Progress, Resolving, Resolved]}
+        revision: {type: integer, minimum: 1}
+        active_batch: {type: [string, 'null']}
+        priority: {type: object, additionalProperties: true}
+        tickets:
+          type: array
+          items: {type: object, additionalProperties: true}
+    IncidentListResponse:
+      type: object
+      required: [items, has_more, truncated]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/IncidentDetail'}
+        has_more: {type: boolean}
+        truncated: {type: boolean}
+    BatchPreview:
+      type: object
+      required: [revision, preview_key, eligible, blocked, already_resolved]
+      properties:
+        revision: {type: integer, minimum: 1}
+        preview_key: {type: string, pattern: '^[a-f0-9]{64}$'}
+        eligible:
+          type: array
+          items: {$ref: '#/components/schemas/RecordId'}
+        blocked:
+          type: array
+          items: {$ref: '#/components/schemas/RecordId'}
+        already_resolved:
+          type: array
+          items: {$ref: '#/components/schemas/RecordId'}
+    BatchCommand:
+      type: object
+      additionalProperties: false
+      required: [expected_revision, preview_key]
+      description: (action == "resolve") == bool(resolution_note).
+      properties:
+        expected_revision: {type: integer, minimum: 1}
+        preview_key: {type: string, pattern: '^[a-f0-9]{64}$'}
+        resolution_note: {type: string, maxLength: 2000}
+    RetryBatchItem:
+      type: object
+      additionalProperties: false
+      required: [ticket_id, expected_revision, reason]
+      properties:
+        ticket_id: {$ref: '#/components/schemas/RecordId'}
+        expected_revision: {type: integer, minimum: 1, maximum: 3}
+        reason: {$ref: '#/components/schemas/BatchRecoveryReason'}
+    RetryBatchItemResponse:
+      type: object
+      required: [batch_id, ticket_id, expected_revision, outcome]
+      properties:
+        batch_id: {$ref: '#/components/schemas/RecordId'}
+        ticket_id: {$ref: '#/components/schemas/RecordId'}
+        expected_revision: {type: integer, minimum: 1, maximum: 3}
+        outcome: {const: Pending}
+    AbortBatch:
+      type: object
+      additionalProperties: false
+      required: [expected_incident_revision, reason]
+      properties:
+        expected_incident_revision: {type: integer, minimum: 1}
+        reason: {$ref: '#/components/schemas/BatchRecoveryReason'}
+    AbortBatchResponse:
+      type: object
+      required: [batch_id, state, incident_state, revision, counts]
+      properties:
+        batch_id: {$ref: '#/components/schemas/RecordId'}
+        state: {const: Aborted}
+        incident_state: {enum: [Open, In Progress]}
+        revision: {type: integer, minimum: 1}
+        counts: {$ref: '#/components/schemas/BatchCounts'}
     BatchCounts:
       type: object
       required: [Pending, Failed, Succeeded]
@@ -1503,8 +1684,8 @@ components:
       type: object
       required: [id, incident, target_status, state, counts, failures, failures_truncated]
       properties:
-        id: {$ref: '#/components/schemas/BatchRecordId'}
-        incident: {$ref: '#/components/schemas/BatchRecordId'}
+        id: {$ref: '#/components/schemas/RecordId'}
+        incident: {$ref: '#/components/schemas/RecordId'}
         target_status: {enum: [In Progress, Resolved]}
         state: {enum: [Active, Completed, Aborted]}
         counts: {$ref: '#/components/schemas/BatchCounts'}
@@ -1514,132 +1695,142 @@ components:
             type: object
             required: [ticket, failure_code, attempts]
             properties:
-              ticket: {$ref: '#/components/schemas/BatchRecordId'}
+              ticket: {$ref: '#/components/schemas/RecordId'}
               failure_code: {type: string}
               attempts: {type: integer, minimum: 1, maximum: 3}
         failures_truncated: {type: boolean}
-    TicketSummary:
+    DashboardSummary:
       type: object
-      required:
-      - id
-      - title
-      - category
-      - status
-      - created_at
+      required: [open_tickets, in_progress, urgent_incidents, resolved_today, as_of, timezone]
+      additionalProperties: true
       properties:
-        id: *id008
-        title: *id008
-        category: *id008
-        status: *id016
-        created_at:
-          type: string
-          format: date-time
-    TicketMutation:
+        open_tickets: {type: integer, minimum: 0}
+        in_progress: {type: integer, minimum: 0}
+        urgent_incidents: {type: integer, minimum: 0}
+        resolved_today: {type: integer, minimum: 0}
+        pending_reviews: {type: integer, minimum: 0}
+        scoring_pending: {type: integer, minimum: 0}
+        failed_batches: {type: integer, minimum: 0}
+        as_of: {type: string, format: date-time}
+        timezone: {type: string}
+        activity:
+          type: array
+          description: Present on /admin/api/support/dashboard/ (7-day IST activity; activity_days is internal only).
+          items:
+            type: object
+            required: [day, reported, resolved]
+            properties:
+              day: {type: string, format: date}
+              reported: {type: integer, minimum: 0}
+              resolved: {type: integer, minimum: 0}
+    QueuePage:
       type: object
-      required:
-      - id
-      - status
-      - revision
-      properties:
-        id: *id008
-        status: *id016
-        revision: *id015
-    TicketPage:
-      type: object
-      required:
-      - items
-      - page
-      - has_more
+      required: [items, has_more, as_of]
       properties:
         items:
           type: array
-          items:
-            $ref: '#/components/schemas/TicketSummary'
-        page: &id019
-          type: integer
-        has_more:
-          type: boolean
-    NewTicket:
+          items: {type: object, additionalProperties: true}
+        has_more: {type: boolean}
+        as_of: {type: string, format: date-time}
+    ReviewQueuePage:
       type: object
-      required:
-      - title
-      - description
-      - category
-      - requester_email
+      required: [items, has_more]
       properties:
-        title:
-          type: string
-          maxLength: 140
-        description:
-          type: string
-          maxLength: 5000
-        category: *id008
-        requester_email:
-          type: string
-          format: email
-        subcategory:
-          type: string
-          maxLength: 100
-        other_category:
-          type: string
-          maxLength: 100
-        location:
-          type: string
-          maxLength: 140
-        follow_up_of: *id008
-    StatusTransition:
+        items:
+          type: array
+          items: {type: object, additionalProperties: true}
+        has_more: {type: boolean}
+    RefreshResponse:
       type: object
-      required:
-      - status
-      - expected_revision
+      required: [refreshed, remaining]
       properties:
-        status: *id016
-        expected_revision: *id015
-        resolution_note:
-          type: string
-          maxLength: 2000
-          description: Required and nonblank for Resolved.
-    ImageUpload:
+        refreshed: {type: integer, minimum: 0}
+        remaining: {type: integer, minimum: 0}
+    PublicationReportFields:
       type: object
-      required:
-      - file
-      - upload_id
+      additionalProperties: false
+      required: [resolution_actions, preventive_steps]
       properties:
-        file:
-          type: string
-          format: binary
-        upload_id: *id017
+        verified_start: {type: string, maxLength: 100}
+        root_cause: {type: string, maxLength: 1000}
+        resolution_actions: {type: string, minLength: 1, maxLength: 2000}
+        preventive_steps: {type: string, minLength: 1, maxLength: 2000}
+    PublicationContent:
+      type: object
+      additionalProperties: false
+      required: [kind, headline, body, audience]
+      properties:
+        kind: {type: string, enum: [Notice, Report]}
+        headline: {type: string, minLength: 1, maxLength: 140}
+        body: {type: string, minLength: 1, maxLength: 5000}
+        audience: {type: string, enum: [All, Students, Staff, Department]}
+        department: {type: string, maxLength: 80}
+        incident: {type: string, pattern: '^[A-Za-z0-9_-]{1,140}$'}
+        pinned: {type: boolean}
+        expires_at: {type: [string, 'null'], format: date-time}
+        notice_type: {$ref: '#/components/schemas/NoticeType'}
+        report_fields: {$ref: '#/components/schemas/PublicationReportFields'}
+    PublicationChange:
+      type: object
+      additionalProperties: false
+      required: [action, expected_revision]
+      properties:
+        action: {type: string, enum: [save, publish, archive]}
+        expected_revision: {type: integer, minimum: 0}
+        values: {$ref: '#/components/schemas/PublicationContent'}
+        confirmed: {type: boolean}
+        reason: {type: string, maxLength: 500}
+    PublicationItem:
+      type: object
+      required: [id, kind, headline, body, updated_at]
+      additionalProperties: true
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        kind: {type: string, enum: [Notice, Report]}
+        headline: {type: string}
+        body: {type: string}
+        notice_type: {type: [string, 'null']}
+        published_at: {type: [string, 'null'], format: date-time}
+        pinned: {type: [boolean, integer]}
+        expires_at: {type: [string, 'null'], format: date-time}
+        updated_at: {type: string, format: date-time}
+    PublicationPage:
+      type: object
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/PublicationItem'}
+        has_more: {type: boolean}
     Error:
       type: object
-      required:
-      - error
-      - request_id
+      required: [error, request_id]
       properties:
         error:
           type: object
-          required:
-          - code
-          - message
+          required: [code, message]
           properties:
-            code: *id008
-            message: *id008
+            code: {type: string}
+            message: {type: string}
             fields:
-              type: object
-        request_id: *id008
+              oneOf:
+                - {type: object}
+                - type: array
+                  items: {type: string}
+        request_id: {type: [string, 'null']}
   responses:
     Error:
       description: Sanitized error with a correlation identifier.
       headers:
-        X-Request-ID: &id018
-          $ref: '#/components/headers/RequestId'
-      content: &id020
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+      content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
+          schema: {$ref: '#/components/schemas/Error'}
     RateLimited:
-      description: Sanitized error with a correlation identifier.
+      description: Rate limit exceeded with Retry-After seconds.
       headers:
-        X-Request-ID: *id018
-        Retry-After:
-          schema: *id019
-      content: *id020
+        X-Request-ID: {$ref: '#/components/headers/RequestId'}
+        Retry-After: {schema: {type: integer, minimum: 1}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}

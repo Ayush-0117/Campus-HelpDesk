@@ -1,4 +1,5 @@
 from django.http import JsonResponse
+from django.shortcuts import render
 from rest_framework import exceptions
 from rest_framework.views import exception_handler
 
@@ -114,3 +115,25 @@ def csrf_failure(request, reason=""):
         )
     from django.views.csrf import csrf_failure as default_csrf_failure
     return default_csrf_failure(request, reason=reason)
+
+
+def _html_or_json(request, status, template):
+    if request.path_info.startswith(("/api/", "/admin/api/")):
+        return error_response(request, status)
+    return render(request, template, {"request_id": getattr(request, "request_id", None)}, status=status)
+
+
+def bad_request_view(request, exception=None):
+    return _html_or_json(request, 400, "errors/400.html")
+
+
+def permission_denied_view(request, exception=None):
+    return _html_or_json(request, 403, "errors/403.html")
+
+
+def page_not_found_view(request, exception=None):
+    return _html_or_json(request, 404, "errors/404.html")
+
+
+def server_error_view(request):
+    return _html_or_json(request, 500, "errors/500.html")

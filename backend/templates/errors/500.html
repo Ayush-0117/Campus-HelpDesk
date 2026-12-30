@@ -1,0 +1,7 @@
+{% extends "registration/base.html" %}
+{% block title %}Server error{% endblock %}
+{% block main %}
+  <h1>Something went wrong</h1>
+  <p class="help">Campus Helpdesk could not complete this request right now.{% if request_id %} Reference: <code>{{ request_id }}</code>.{% endif %}</p>
+  <p class="footer"><a href="/">Return to Campus Helpdesk</a></p>
+{% endblock %}

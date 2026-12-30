@@ -1,4 +1,4 @@
-from string import punctuation
+import logging
 
 from django import forms
 from django.conf import settings
@@ -15,6 +15,8 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from .models import CampusEnrollment, User
+
+LOGGER = logging.getLogger(__name__)
 
 
 CAMPUS_ID_PATTERN = r"\A[A-Za-z0-9][A-Za-z0-9._/-]{0,63}\Z"
@@ -46,13 +48,12 @@ class SignupForm(CampusIdentityForm):
             self.add_error("confirm_password", "Passwords do not match.")
         if password:
             if not (any(c.isupper() for c in password) and any(c.isdigit() for c in password)
-                    and any(c in punctuation for c in password)):
+                    and any(not c.isalnum() and not c.isspace() for c in password)):
                 self.add_error("password", "Use at least 8 characters, an uppercase letter, a number and a symbol such as ! or @.")
-            else:
-                try:
-                    validate_password(password, User(email=data.get("email", "")))
-                except ValidationError as error:
-                    self.add_error("password", error)
+            try:
+                validate_password(password, User(email=data.get("email", "")))
+            except ValidationError as error:
+                self.add_error("password", error)
         return data
 
 
@@ -91,6 +92,7 @@ def signup(request):
         try:
             create_account(form.cleaned_data)
         except ValidationError as error:
+            LOGGER.info("Signup validation rejected", extra={"request_id": getattr(request, "request_id", None)})
             form.add_error(None, error)
         else:
             messages.success(request, "Account created. Sign in with your campus email and new password.")

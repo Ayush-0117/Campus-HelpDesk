@@ -4,8 +4,26 @@
 
 https://{$CAMPUS_STAGING_HOST}:8443 {
 	tls /run/campus-tls/cert.pem /run/campus-tls/key.pem
-	request_body {
+	encode zstd gzip
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+	@admin path /admin /admin/*
+	header @admin Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+	@portal not path /admin /admin/*
+	header @portal Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+	@uploads path_regexp ^/(?:admin/)?api/tickets/[^/]+/files/$
+	request_body @uploads {
 		max_size 5308416
+	}
+	@non_uploads not path_regexp ^/(?:admin/)?api/tickets/[^/]+/files/$
+	request_body @non_uploads {
+		max_size 131072
 	}
 	@hashed path /static/campus/assets/*
 	header @hashed Cache-Control "public, max-age=31536000, immutable"

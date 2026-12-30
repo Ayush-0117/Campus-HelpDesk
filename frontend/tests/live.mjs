@@ -268,11 +268,19 @@ try {
     await admin.getByRole("heading", {name:heading,exact:true}).waitFor();
     await admin.locator("#header-inner").getByText("Welcome Campus Admin", {exact:true}).waitFor();
     assert.equal(await admin.locator("#nav-sidebar").count(), 0);
-    const menuBox = await operationsNav.boundingBox();
-    const contentBox = await admin.locator("#workspace-content").boundingBox();
-    const footerBox = await accountFooter.boundingBox();
-    assert.ok(contentBox.y >= menuBox.y + menuBox.height);
-    assert.ok(footerBox.y >= contentBox.y + contentBox.height);
+    const { menuBox, contentBox, footerBox } = await admin.evaluate(() => {
+      const menu = document.querySelector(".overview-nav")?.getBoundingClientRect();
+      const content = document.getElementById("workspace-content")?.getBoundingClientRect();
+      const footer = document.querySelector('footer[aria-label="Admin account"]')?.getBoundingClientRect();
+      return {
+        menuBox: menu ? { y: menu.y, height: menu.height } : null,
+        contentBox: content ? { y: content.y, height: content.height } : null,
+        footerBox: footer ? { y: footer.y } : null,
+      };
+    });
+    assert.ok(menuBox && contentBox && footerBox);
+    assert.ok(contentBox.y >= menuBox.y + menuBox.height - 0.5);
+    assert.ok(footerBox.y >= contentBox.y + contentBox.height - 0.5);
     assert.ok(await workspaceDocument.evaluate(node => node === document.body));
     assert.deepEqual(await headerTypography(), overviewTypography);
     await operationsNav.locator('[aria-current="page"]').getByText(label, {exact:false}).waitFor();

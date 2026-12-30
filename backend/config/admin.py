@@ -15,6 +15,11 @@ class CampusAdminSite(UnfoldAdminSite):
     enable_nav_sidebar = False
     login_template = "admin/campus_login.html"
 
+    @property
+    def login_form(self):
+        from accounts.forms import CampusAdminLoginForm
+        return CampusAdminLoginForm
+
     def index(self, request, extra_context=None):
         return super().index(request, {
             **(extra_context or {}),

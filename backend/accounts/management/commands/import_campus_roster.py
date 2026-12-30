@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, transaction
 
 from accounts.enrollment import CampusIdentityForm
-from accounts.models import CampusEnrollment
+from accounts.models import CampusEnrollment, User
 
 
 class Command(BaseCommand):
@@ -41,6 +41,9 @@ class Command(BaseCommand):
         try:
             with transaction.atomic():
                 existing = {entry.campus_id: entry for entry in CampusEnrollment.objects.select_for_update().order_by("pk")}
+                existing_users = {email.lower() for email in User.objects.filter(email__in=emails).values_list("email", flat=True)}
+                linked_emails = {entry.email.lower() for entry in existing.values() if entry.enrolled_user_id}
+                unlinked_matches = sorted(existing_users - linked_emails)
                 new, changed = [], []
                 for campus_id, (role, email) in rows.items():
                     entry = existing.get(campus_id)
@@ -57,4 +60,6 @@ class Command(BaseCommand):
                 CampusEnrollment.objects.bulk_update(changed, ["roster_verified"], batch_size=500)
         except IntegrityError as error:
             raise CommandError("A campus ID or email conflicts with an existing entry. No records were imported.") from error
+        for email in unlinked_matches:
+            self.stderr.write(self.style.WARNING(f"Roster email already matches an existing account: {email}"))
         self.stdout.write(self.style.SUCCESS(f"Loaded {len(rows)} eligible campus identities."))

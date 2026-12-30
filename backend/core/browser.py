@@ -11,4 +11,4 @@ def portal(request):
 
 
 def frontend_page(filename):
-    return FileResponse((settings.FRONTEND_DIST / filename).open("rb"), content_type="text/html")
+    return FileResponse((settings.FRONTEND_DIST / filename).open("rb"), content_type="text/html; charset=utf-8")

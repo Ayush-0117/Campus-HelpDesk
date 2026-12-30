@@ -2,17 +2,45 @@
 services:
   web:
     command: [bash, -ec, "cd frappe-bench/sites && exec ../env/bin/gunicorn --bind 0.0.0.0:8000 --workers 2 --timeout 60 frappe.app:application"]
+  redis-rate:
+    profiles: [staging]
+    image: docker.io/library/redis:7-alpine
+    environment:
+      REDIS_RATE_PASSWORD: ${REDIS_RATE_PASSWORD:-}
+    command:
+      - sh
+      - -ec
+      - |
+        if [ -n "$$REDIS_RATE_PASSWORD" ]; then
+          exec redis-server --save "" --maxmemory 64mb --maxmemory-policy volatile-ttl --requirepass "$$REDIS_RATE_PASSWORD"
+        fi
+        exec redis-server --save "" --maxmemory 64mb --maxmemory-policy volatile-ttl
+    healthcheck:
+      test: [CMD, sh, -ec, 'if [ -n "$$REDIS_RATE_PASSWORD" ]; then REDISCLI_AUTH="$$REDIS_RATE_PASSWORD" redis-cli ping; else redis-cli ping; fi']
+      interval: 5s
+      timeout: 3s
+      retries: 20
   django:
     profiles: !override [staging]
     build:
       target: staging
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+      redis-rate:
+        condition: service_healthy
     environment:
       DJANGO_HTTPS: "1"
       DJANGO_TRUST_PROXY: "1"
       DJANGO_ROSTER_SIGNUP: "0"
       DJANGO_ALLOWED_HOSTS: ${CAMPUS_STAGING_HOST:-localhost}
       DJANGO_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-31536000}
-      CAMPUS_RATE_CACHE: redis://redis:6379/3
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+      DJANGO_TRUSTED_PROXIES: ${DJANGO_TRUSTED_PROXIES:-}
+      DJANGO_SESSION_AGE: ${DJANGO_SESSION_AGE:-28800}
+      CAMPUS_RATE_CACHE: ${CAMPUS_RATE_CACHE:-redis://redis-rate:6379/0}
     volumes: !override [frappe-integration:/var/lib/campus-frappe:ro]
     command: [sh, -ec, 'export FRAPPE_TIME_ZONE="$${FRAPPE_TIME_ZONE:-$$(cat /var/lib/campus-frappe/timezone)}"; exec python -m gunicorn --bind 0.0.0.0:8081 --workers 2 --timeout 30 config.wsgi:application']
     healthcheck:

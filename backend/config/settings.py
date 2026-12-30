@@ -1,6 +1,6 @@
 from django.templatetags.static import static
 
-from ipaddress import IPv4Address, IPv4Network
+from ipaddress import IPv4Address, IPv4Network, ip_address, ip_network
 import os
 from pathlib import Path
 
@@ -16,7 +16,10 @@ if env_path.is_file():
 
 
 def config(key, default=""):
-    return os.environ.get(key, file_values.get(key) or default)
+    value = os.environ.get(key)
+    if value is not None and value != "":
+        return value
+    return file_values.get(key) or default
 
 
 SECRET_KEY = config("DJANGO_SECRET_KEY")
@@ -24,12 +27,19 @@ DEBUG = False
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 ALLOWED_HOSTS += config("DJANGO_ALLOWED_HOSTS").split()
 bind_ip = config("CAMPUS_BIND_IP", "127.0.0.1")
-if bind_ip != "127.0.0.1":
+if bind_ip not in ("127.0.0.1", "::1"):
     private_networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-    if not any(IPv4Address(bind_ip) in IPv4Network(network) for network in private_networks):
+    try:
+        parsed_bind = ip_address(bind_ip)
+    except ValueError as error:
+        raise ValueError("CAMPUS_BIND_IP must be loopback or the host's private IPv4 address.") from error
+    if not (isinstance(parsed_bind, IPv4Address) and any(parsed_bind in IPv4Network(network) for network in private_networks)):
         raise ValueError("CAMPUS_BIND_IP must be loopback or the host's private IPv4 address.")
     ALLOWED_HOSTS.append(bind_ip)
 ROOT_URLCONF = "config.urls"
+
+DATA_UPLOAD_MAX_MEMORY_SIZE = 262_144       # 256 KB
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5_242_880     # 5 MB
 
 INSTALLED_APPS = [
     "unfold.apps.BasicAppConfig",
@@ -44,9 +54,9 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "core.http.RequestLimits",
     "django.contrib.messages.middleware.MessageMiddleware",
-    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 TEMPLATES = [{
     "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -65,7 +75,8 @@ DATABASES = {"default": {
     "NAME": config("DB_NAME", "campus_auth"),
     "USER": config("DB_USER", "campus_auth"),
     "PASSWORD": config("DB_PASSWORD"),
-    "OPTIONS": {"charset": "utf8mb4"},
+    "CONN_MAX_AGE": 60,
+    "OPTIONS": {"charset": "utf8mb4", "connect_timeout": 5, "read_timeout": 20},
 }}
 AUTH_USER_MODEL = "accounts.User"
 AUTH_PASSWORD_VALIDATORS = [
@@ -78,7 +89,14 @@ LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = LOGIN_URL
 CSRF_FAILURE_VIEW = "core.errors.csrf_failure"
+CSRF_TRUSTED_ORIGINS = [origin for origin in config("DJANGO_CSRF_TRUSTED_ORIGINS").split() if origin]
+TRUSTED_PROXIES = tuple(
+    ip_network(entry.strip(), strict=False)
+    for entry in config("DJANGO_TRUSTED_PROXIES").split(",")
+    if entry.strip()
+)
 ROSTER_SIGNUP_ENABLED = config("DJANGO_ROSTER_SIGNUP", "1") == "1"
+SESSION_COOKIE_AGE = int(config("DJANGO_SESSION_AGE", "28800"))
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = config("DJANGO_HTTPS") == "1"
 SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Lax"
 
@@ -141,4 +159,21 @@ UNFOLD = {
         lambda request: static("accounts/theme.css"),
         lambda request: static("accounts/unfold-theme.css"),
     ],
+}
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "json": {"()": "core.logging.JsonFormatter"},
+    },
+    "handlers": {
+        "stdout": {"class": "logging.StreamHandler", "formatter": "json"},
+    },
+    "loggers": {
+        "django.security": {"handlers": ["stdout"], "level": "WARNING", "propagate": False},
+        "core.http": {"handlers": ["stdout"], "level": "INFO", "propagate": False},
+        "core.frappe_client": {"handlers": ["stdout"], "level": "WARNING", "propagate": False},
+        "accounts": {"handlers": ["stdout"], "level": "INFO", "propagate": False},
+    },
 }

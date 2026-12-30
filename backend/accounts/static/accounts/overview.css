@@ -161,10 +161,12 @@ a.overview-card:hover .metric-hint { color: var(--ink); text-decoration: underli
   position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
   white-space: nowrap; padding: 4px 8px; border-radius: 6px;
   background: var(--campus-ink); color: #fff; font-size: .7rem;
-  pointer-events: none; opacity: 0; z-index: 10;
+  pointer-events: none; visibility: hidden; opacity: 0; z-index: 10;
 }
+.activity-chart li:first-child .activity-tooltip { left: 0; transform: none; }
+.activity-chart li:last-child .activity-tooltip { left: auto; right: 0; transform: none; }
 .activity-chart li:hover .activity-tooltip,
-.activity-chart li:focus-visible .activity-tooltip { opacity: 1; }
+.activity-chart li:focus-visible .activity-tooltip { visibility: visible; opacity: 1; }
 .reported, .chart-legend span:first-child::before { background: var(--campus-blue); }
 .resolved, .chart-legend span:last-child::before { background: var(--campus-green); }
 .chart-legend { display: flex; justify-content: center; gap: 16px; margin-top: 10px; color: var(--muted); font-size: .8125rem; }

@@ -124,3 +124,8 @@ urlpatterns = [
 
 if settings.FRONTEND_DIST:
     urlpatterns += [re_path(r"^(?!api(?:/|$)|admin(?:/|$)|accounts(?:/|$)|static(?:/|$)).*$", portal)]
+
+handler400 = "core.errors.bad_request_view"
+handler403 = "core.errors.permission_denied_view"
+handler404 = "core.errors.page_not_found_view"
+handler500 = "core.errors.server_error_view"

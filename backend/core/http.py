@@ -1,12 +1,14 @@
 from contextvars import ContextVar
+from ipaddress import ip_address
+import logging
 from math import ceil
+import re
 from time import monotonic, time
 from uuid import uuid4
-import logging
 
 from django.conf import settings
 from django.core.cache import cache
-from django.http import HttpResponse
+from django.shortcuts import render
 from django.utils.cache import add_never_cache_headers
 
 from .errors import error_response
@@ -17,6 +19,81 @@ API_PREFIXES = ("/api/", "/admin/api/")
 AUTH_FORMS = {"/accounts/login/", "/accounts/signup/", "/admin/login/"}
 IMAGE_REQUEST_LIMIT = 5 * 1024 * 1024 + 64 * 1024
 JSON_REQUEST_LIMIT = 128 * 1024
+IMAGE_PATH = re.compile(r"/tickets/[^/]+/files/(?:[^/]+/)?$")
+IMAGE_UPLOAD_PATH = re.compile(r"/tickets/[^/]+/files/$")
+
+
+class RequestTooLarge(Exception):
+    pass
+
+
+class _BoundedStream:
+    """Wrap an unsized (e.g. chunked) WSGI input stream and cap bytes read."""
+
+    def __init__(self, stream, limit):
+        self._stream = stream
+        self._limit = limit
+        self._read = 0
+
+    def _count(self, data):
+        self._read += len(data)
+        if self._read > self._limit:
+            raise RequestTooLarge()
+        return data
+
+    def read(self, size=-1):
+        if size is None or size < 0:
+            chunks = []
+            while True:
+                remaining = self._limit - self._read + 1
+                chunk = self._stream.read(min(65536, remaining))
+                if not chunk:
+                    break
+                chunks.append(self._count(chunk))
+            return b"".join(chunks)
+        return self._count(self._stream.read(size))
+
+    def readline(self, size=-1):
+        if size is None or size < 0:
+            line = self._stream.readline(self._limit - self._read + 1)
+        else:
+            line = self._stream.readline(size)
+        return self._count(line)
+
+    def readlines(self, hint=-1):
+        lines = []
+        while True:
+            line = self.readline()
+            if not line:
+                break
+            lines.append(line)
+        return lines
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        line = self.readline()
+        if not line:
+            raise StopIteration
+        return line
+
+
+def client_ip(request):
+    remote = (request.META.get("REMOTE_ADDR") or "").strip()
+    if settings.TRUSTED_PROXIES and remote:
+        try:
+            remote_ip = ip_address(remote)
+        except ValueError:
+            return remote or "unknown"
+        if any(remote_ip in network for network in settings.TRUSTED_PROXIES):
+            forwarded = (request.META.get("HTTP_X_REAL_IP") or "").strip()
+            if forwarded:
+                try:
+                    return str(ip_address(forwarded))
+                except ValueError:
+                    pass
+    return remote or "unknown"
 
 
 class ApiResponse:
@@ -32,14 +109,19 @@ class ApiResponse:
         finally:
             UPSTREAM_DEADLINE.reset(deadline)
         if is_api and response.status_code >= 400:
-            if not response.get("Content-Type", "").startswith("application/json"):
+            if not response.get("Content-Type", "").lower().startswith("application/json"):
                 original = response
                 response = error_response(request, original.status_code)
                 for header in ("Allow", "Retry-After", "WWW-Authenticate"):
                     if header in original:
                         response[header] = original[header]
             if response.status_code >= 500:
-                LOGGER.warning("API request failed status=%s request_id=%s", response.status_code, request.request_id)
+                LOGGER.warning(
+                    "API request failed status=%s path=%s",
+                    response.status_code,
+                    request.path_info,
+                    extra={"request_id": request.request_id},
+                )
         if is_api:
             add_never_cache_headers(response)
         response["X-Request-ID"] = request.request_id
@@ -48,14 +130,20 @@ class ApiResponse:
 
 def rate_budget(request, path, is_api):
     if request.method == "POST" and path in AUTH_FORMS:
-        return ("auth", 60)
+        return ("auth", 20)
     if not is_api:
         return None
-    if path.endswith(("/matches/", "/support/refresh/", "/files/")):
+    if path.endswith(("/matches/", "/support/refresh/")) or IMAGE_PATH.search(path):
         return ("resource", 90)
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         return ("write", 180)
     return ("read", 600)
+
+
+def _too_large(request, image):
+    if image:
+        return error_response(request, 413, "IMAGE_TOO_LARGE", "Each image must be 5 MB or smaller.")
+    return error_response(request, 413)
 
 
 class RequestLimits:
@@ -65,33 +153,54 @@ class RequestLimits:
     def __call__(self, request):
         path = request.path_info
         is_api = path.startswith(API_PREFIXES)
+        image_upload = bool(IMAGE_UPLOAD_PATH.search(path))
         if is_api and request.method in ("POST", "PUT", "PATCH"):
             length = request.META.get("CONTENT_LENGTH", "")
-            image = path.endswith("/files/")
-            limit = IMAGE_REQUEST_LIMIT if image else JSON_REQUEST_LIMIT
-            if length and (not length.isdecimal() or len(length) > 9 or int(length) > limit):
-                if image:
-                    return error_response(request, 413, "IMAGE_TOO_LARGE", "Each image must be 5 MB or smaller.")
-                return error_response(request, 413)
+            chunked = "chunked" in request.META.get("HTTP_TRANSFER_ENCODING", "").lower()
+            limit = IMAGE_REQUEST_LIMIT if image_upload else JSON_REQUEST_LIMIT
+            if length and not chunked:
+                if not length.isdecimal() or len(length) > 9 or int(length) > limit:
+                    return _too_large(request, image_upload)
+            else:
+                if not hasattr(request, "_body"):
+                    stream = getattr(request, "_stream", None) or request.META.get("wsgi.input")
+                    if stream is not None:
+                        bounded = _BoundedStream(stream, limit)
+                        request._stream = bounded
+                        request.META["wsgi.input"] = bounded
         budget = rate_budget(request, path, is_api)
         if budget and settings.RATE_LIMITS:
             scope, maximum = budget
-            # Duplicated API namespaces share a per-user budget. Auth forms use
-            # the TCP peer, or a single address supplied by the trusted edge.
-            peer = request.META.get("REMOTE_ADDR", "unknown")
-            if settings.SECURE_PROXY_SSL_HEADER and request.is_secure():
-                peer = request.META.get("HTTP_X_REAL_IP", peer)
+            peer = client_ip(request)
             identity = request.user.pk if is_api and request.user.is_authenticated else peer
             window, elapsed = divmod(time(), 60)
             key = f"campus-rate:{scope}:{identity}:{int(window)}"
             try:
-                count = 1 if cache.add(key, 1, timeout=61) else cache.incr(key)
+                try:
+                    count = 1 if cache.add(key, 1, timeout=61) else cache.incr(key)
+                except ValueError:
+                    count = 1 if cache.add(key, 1, timeout=61) else cache.incr(key)
             except Exception:
-                LOGGER.exception("Rate limit store unavailable request_id=%s", request.request_id)
+                LOGGER.exception(
+                    "Rate limit store unavailable",
+                    extra={"request_id": getattr(request, "request_id", None)},
+                )
                 return error_response(request, 503, "SERVICE_UNAVAILABLE", "Try again shortly.")
             if count > maximum:
+                LOGGER.warning(
+                    "Rate limit exceeded scope=%s",
+                    scope,
+                    extra={"request_id": getattr(request, "request_id", None)},
+                )
                 response = (error_response(request, 429) if is_api else
-                            HttpResponse("Too many sign-in or signup attempts. Try again shortly.", status=429))
+                            render(request, "errors/429.html", {"request_id": getattr(request, "request_id", None)}, status=429))
                 response["Retry-After"] = str(ceil(60 - elapsed))
                 return response
-        return self.get_response(request)
+        try:
+            response = self.get_response(request)
+        except RequestTooLarge:
+            return _too_large(request, image_upload)
+        if path in AUTH_FORMS and getattr(request, "_campus_login_throttled", False) and response.status_code == 200:
+            response.status_code = 429
+            response["Retry-After"] = "900"
+        return response
