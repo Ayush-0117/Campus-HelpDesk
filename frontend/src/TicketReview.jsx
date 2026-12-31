@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { Badge } from "./Badge.jsx";
 import { parsePage } from "./dates.js";
@@ -23,21 +23,19 @@ export function ReviewQueue() {
       {queue.error && <RequestState {...queue} />}
       {queue.result.items.length ? <ul className="mt-5 divide-y divide-neutral-200 rounded-xl border border-neutral-200">
         {queue.result.items.map((item) => <li key={item.id}>
-          <Link className="block px-4 py-3 hover:bg-neutral-50" to={`/support/review/${encodeURIComponent(item.id)}`}>
-            <span className="block font-medium hover:underline hover:underline-offset-4">{item.title}</span>
-            <span className="mt-1 flex flex-wrap items-center gap-2 text-sm text-neutral-600">
-              <span>Ticket {item.id}</span>
-              <span aria-hidden="true">·</span>
-              <span>{item.category}</span>
-              <Badge value={item.status} />
+          <Link className="flex flex-col gap-2 px-4 py-3 hover:bg-neutral-50 sm:flex-row sm:items-center sm:justify-between sm:gap-3" to={`/support/review/${encodeURIComponent(item.id)}`}>
+            <span className="min-w-0 break-words">
+              <span className="block font-medium hover:underline hover:underline-offset-4">{item.title}</span>
+              <span className="mt-1 block text-sm text-neutral-600">Ticket {item.id} · {item.category}</span>
             </span>
+            <span className="shrink-0"><Badge value={item.status} /></span>
           </Link>
         </li>)}
       </ul> : <p className="mt-5 rounded-xl border border-neutral-200 p-6" role="status">No standalone reports on this page.</p>}
       {(page > 1 || queue.result.has_more) && <nav aria-label="Review pages" className="mt-4 flex items-center gap-3">
-        <button type="button" className="secondary" disabled={page <= 1} onClick={() => setParams({ page: page - 1 })}>Previous</button>
+        <button type="button" className="secondary" disabled={page <= 1} onClick={() => { setParams({ page: page - 1 }); window.scrollTo?.(0, 0); }}>Previous</button>
         <span className="text-sm">Page {page}</span>
-        <button type="button" className="secondary" disabled={!queue.result.has_more} onClick={() => setParams({ page: page + 1 })}>Next</button>
+        <button type="button" className="secondary" disabled={!queue.result.has_more} onClick={() => { setParams({ page: page + 1 }); window.scrollTo?.(0, 0); }}>Next</button>
       </nav>}
     </>}
   </>;
@@ -137,12 +135,13 @@ function ClassificationForm({ ticket, refresh }) {
       </select></label>
       {category === "Other" && <label>Other category name
         <input name="other_category" defaultValue={ticket.other_category} maxLength={100} required /></label>}
-      <label>Subtype<select name="subcategory" key={category} defaultValue={category === ticket.category ? ticket.subcategory : ""}>
+      <label>Subtype<select name="subcategory" key={`${category}:${Boolean(categories.result)}`} defaultValue={category === ticket.category ? ticket.subcategory : ""}>
         <option value="">Select a subtype</option>
         {subtypes.map((subtype) => <option key={subtype}>{subtype}</option>)}
       </select></label>
       <label>Location<input name="location" defaultValue={ticket.location} maxLength={140} /></label>
       <label>Reason<input name="reason" maxLength={500} required /></label>
+      {categories.error && <RequestState {...categories} />}
       {formError && <p role="alert" className="feedback">{formError}</p>}
       {mutation.error && <p role="alert" className="feedback">{mutation.error}</p>}
       <button className="secondary justify-self-start" disabled={mutation.busy || !categories.result}>Save classification</button>
@@ -152,34 +151,23 @@ function ClassificationForm({ ticket, refresh }) {
 
 export function TicketReview() {
   const { id } = useParams();
+  const { pathname, search: locationSearch } = useLocation();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [selection, setSelection] = useState([]);
-  const [snapshots, setSnapshots] = useState({});
+  const [selectedMap, setSelectedMap] = useState({});
   const [reject, setReject] = useState("");
   const [rejectError, setRejectError] = useState("");
   const ticket = useApi(`tickets/${encodeURIComponent(id)}/`);
   const matches = useApi(`tickets/${encodeURIComponent(id)}/matches/`, new URLSearchParams({ q: query }).toString());
   const decision = useIncidentMutation();
-
-  useEffect(() => {
-    if (!matches.result) return;
-    const visible = new Set(matches.result.items.filter((item) => item.kind === "ticket").map((item) => item.id));
-    setSelection((current) => current.filter((itemId) => visible.has(itemId)));
-    setSnapshots((current) => {
-      const next = {};
-      for (const item of matches.result.items) {
-        if (item.kind === "ticket") next[item.id] = item.evidence;
-      }
-      return Object.keys(current).length || Object.keys(next).length ? next : current;
-    });
-  }, [matches.result]);
+  const selection = Object.keys(selectedMap);
+  const backState = { back: `${pathname}${locationSearch}` };
 
   if (!ticket.result) return <>
     <SupportTabs />
     <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to="/support/review">Back to review queue</Link>
     <h1 className="mt-2 break-words">Duplicate review</h1>
-    <RequestState {...ticket} />
+    <RequestState {...ticket} loading="Loading ticket…" />
   </>;
 
   const formKey = [
@@ -215,8 +203,8 @@ export function TicketReview() {
           const badgeTone = ["bulk_confirmation", "review"].includes(item.band) ? "attention" : "neutral";
           return <article key={key} className="rounded-xl border border-neutral-200 p-4">
             <header className="flex flex-wrap items-start justify-between gap-2">
-              <Link className="font-semibold hover:underline hover:underline-offset-4"
-                state={item.kind === "incident" ? { ticketId: id, evidence: matches.result.source_evidence } : undefined}
+              <Link className="min-w-0 break-words font-semibold hover:underline hover:underline-offset-4"
+                state={item.kind === "incident" ? { ...backState, ticketId: id, evidence: matches.result.source_evidence } : backState}
                 to={item.kind === "incident"
                   ? `/support/incidents/${encodeURIComponent(item.id)}`
                   : `/tickets/${encodeURIComponent(item.id)}`}>{item.title}</Link>
@@ -234,17 +222,27 @@ export function TicketReview() {
                 </div>)}
               </dl>
             </details>}
+            {item.kind === "ticket" && selectedMap[item.id] && JSON.stringify(selectedMap[item.id]) !== JSON.stringify(item.evidence) && (
+              <p role="status" className="feedback mt-2">This candidate changed since you selected it. Remove and re-select it before creating an incident.</p>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              {item.kind === "ticket" && <label className="checkbox-row">
-                <input type="checkbox" checked={selection.includes(item.id)}
+              {item.kind === "ticket" ? <label className="checkbox-row">
+                <input type="checkbox" checked={Boolean(selectedMap[item.id])}
                   onChange={(event) => {
-                    setSnapshots((current) => ({ ...current, [item.id]: item.evidence }));
-                    setSelection((current) => (event.target.checked
-                      ? [...current, item.id]
-                      : current.filter((value) => value !== item.id)));
+                    const checked = event.target.checked;
+                    setSelectedMap((current) => {
+                      if (checked) return { ...current, [item.id]: item.evidence };
+                      const next = { ...current };
+                      delete next[item.id];
+                      return next;
+                    });
                   }} /> Include in new incident
-              </label>}
-              <button type="button" className="secondary" onClick={() => { setReject(reject === key ? "" : key); setRejectError(""); }}>Reject suggestion</button>
+              </label> : <span className="text-sm text-neutral-600">Existing incident — open it to link this ticket.</span>}
+              <button type="button" className="secondary" onClick={() => {
+                decision.clearError();
+                setReject(reject === key ? "" : key);
+                setRejectError("");
+              }}>Reject suggestion</button>
             </div>
             {reject === key && <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => {
               event.preventDefault();
@@ -257,7 +255,17 @@ export function TicketReview() {
               decision.submit("POST", `tickets/${encodeURIComponent(id)}/matches/`, {
                 candidate_kind: item.kind, candidate_id: item.id, reason,
                 expected_evidence: { source: matches.result.source_evidence, candidate: item.evidence },
-              }, () => { setReject(""); setSelection((current) => current.filter((value) => value !== item.id)); matches.retry(); });
+              }, () => {
+                setReject("");
+                if (item.kind === "ticket") {
+                  setSelectedMap((current) => {
+                    const next = { ...current };
+                    delete next[item.id];
+                    return next;
+                  });
+                }
+                matches.retry();
+              });
             }}>
               <label className="grow">Rejection reason<input name="reason" maxLength={500} required /></label>
               <button className="secondary" disabled={decision.busy}>Confirm rejection</button>
@@ -268,11 +276,25 @@ export function TicketReview() {
         })}
       </>}
     </div>
+    {matches.result && (() => {
+      const hiddenSelection = selection.filter(
+        (ticketId) => !matches.result.items.some((item) => item.kind === "ticket" && item.id === ticketId),
+      );
+      return hiddenSelection.length > 0 && (
+        <p role="status" className="feedback mt-4">
+          Selected {hiddenSelection.length === 1 ? "ticket is" : "tickets are"} outside the current search results ({hiddenSelection.join(", ")}). Review carefully or remove before creating an incident.
+        </p>
+      );
+    })()}
     {matches.result && <NewIncidentForm
       ticket={ticket.result}
       selected={selection}
-      removeSelected={(candidateId) => setSelection((current) => current.filter((value) => value !== candidateId))}
-      evidence={{ [ticket.result.id]: matches.result.source_evidence, ...Object.fromEntries(selection.map((cid) => [cid, snapshots[cid]])) }}
+      removeSelected={(candidateId) => setSelectedMap((current) => {
+        const next = { ...current };
+        delete next[candidateId];
+        return next;
+      })}
+      evidence={{ [ticket.result.id]: matches.result.source_evidence, ...selectedMap }}
     />}
   </>;
 }

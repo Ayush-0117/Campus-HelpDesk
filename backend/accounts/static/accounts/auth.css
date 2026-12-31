@@ -11,19 +11,23 @@ main { width: min(100%, 440px); background: #fff; border: 1px solid var(--campus
 h1 { margin: 6px 0 14px; font-size: clamp(1.5rem, 5vw, 1.875rem); line-height: 1.2; letter-spacing: -.025em; }
 p { margin: 0; }
 .help { color: var(--campus-muted); font-size: .9rem; }
+.signup-help { max-width: 34ch; text-wrap: balance; }
 .field, form > p { margin-top: 16px; }
 label { display: block; font-weight: 600; font-size: .9rem; }
 input:not([type=hidden]), select, button { width: 100%; min-height: 44px; font: inherit; border-radius: 8px; }
-input:not([type=hidden]), select { display: block; margin-top: 4px; border: 1px solid var(--campus-muted); padding: 8px 12px; }
+input:not([type=hidden]), select { display: block; margin-top: 4px; border: 1px solid var(--campus-muted); background-color: #fff; padding: 8px 12px; }
 button { display: grid; place-items: center; margin-top: 20px; padding: 8px 12px; background: var(--campus-ink); color: white; border: 0; font-weight: 600; cursor: pointer; }
 button:disabled { opacity: .5; cursor: default; }
 button:not(:disabled):hover { background: #333; }
-a { color: var(--campus-blue); text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 24px; }
+a { color: var(--campus-blue); text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 44px; }
 :focus-visible { outline: 3px solid var(--campus-blue); outline-offset: 3px; }
 .footer { margin-top: 20px; }
-.errorlist, .notice { background: #fff0ef; color: #9a2925; border-radius: 8px; font-size: .9rem; }
+.errorlist, .notice, .warning, .success { font-size: .9rem; border-radius: 8px; }
+.errorlist, .notice { background: #fff0ef; color: #9a2925; }
 .errorlist { padding: 8px 10px 8px 28px; margin: 8px 0; }
 .notice { padding: 8px 12px; margin-top: 12px; }
-.success { padding: 8px 12px; background: #e6f6ed; color: #17623f; border-radius: 8px; }
+.warning { padding: 8px 12px; margin-top: 12px; background: #fff6e0; color: #795000; border: 1px solid #ecd9ab; }
+.success { padding: 8px 12px; margin-top: 12px; background: #e6f6ed; color: #17623f; }
+.request-id { overflow-wrap: anywhere; word-break: break-all; }
 input[aria-invalid="true"], input:user-invalid, select[aria-invalid="true"] { border-color: var(--campus-red); }
 main { transition: border-color var(--campus-speed) ease; }

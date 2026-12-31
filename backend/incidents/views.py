@@ -1,3 +1,4 @@
+from datetime import timedelta, timezone as dt_timezone
 import hashlib
 from html import escape, unescape
 import json
@@ -13,13 +14,13 @@ from rest_framework.response import Response
 
 from accounts.models import User
 from accounts.permissions import can_read_all
-from core.errors import FrappeUnavailable, WorkflowConflict
+from core.errors import FrappeUnavailable, WorkflowConflict, load_json
 from core.frappe_client import FrappeClient
 from tickets.catalog import INCIDENT, LOCATION, OTHER_CATEGORY, OWNER, REVISION, SUBCATEGORY
-from tickets.serializers import SubmissionHeader
+from tickets.serializers import StrictSerializer, SubmissionHeader
 from tickets.views import TicketText, scoped_ticket, timestamp
 from .matching import Evidence, RankingUnavailable, normalize, rank_matches
-from .policy import BANDS, MATCH_VERSION, service_for
+from .policy import MATCH_VERSION, service_for
 from .priority import score_priority
 from .serializers import (
     Classification, IncidentQuery, MatchQuery, Membership, NewIncident, Reject, UpdateIncident,
@@ -33,7 +34,7 @@ REPORT_FIELDS = ["name", "subject", "description", "ticket_type", "status", "mod
                  OWNER, INCIDENT, LOCATION, SUBCATEGORY, OTHER_CATEGORY, REVISION]
 
 
-class ReviewQueueQuery(serializers.Serializer):
+class ReviewQueueQuery(StrictSerializer):
     page = serializers.IntegerField(min_value=1, max_value=10_000, default=1)
     page_size = serializers.IntegerField(min_value=1, max_value=100, default=20)
 
@@ -185,29 +186,80 @@ def review_entry(source, candidate, corpus, reason=""):
 
 def priority_for(row, members, now, changes=None):
     changes = changes or {}
-    override = changes.get("override", json.loads(row.get("override_data") or "null"))
-    if override:
-        override = {**override, "expires_at": parse_datetime(override["expires_at"])}
+    override = changes.get("override", load_json(row.get("override_data"), None))
+    if override is not None:
+        if not isinstance(override, dict) or not override.get("expires_at"):
+            raise FrappeUnavailable()
+        expires_at = parse_datetime(override["expires_at"])
+        if expires_at is None or timezone.is_naive(expires_at):
+            raise FrappeUnavailable()
+        override = {**override, "expires_at": expires_at}
+    detected_at = parse_datetime(row.get("detected_at") or "")
+    if detected_at is None or timezone.is_naive(detected_at):
+        raise FrappeUnavailable()
     reporters = sorted({member[OWNER] for member in members if member.get(OWNER)})
     priority = score_priority(
         severity=changes.get("severity", row["severity"]), service=changes.get("service", row["service"]),
         urgency=changes.get("urgency", row["urgency"]), reporters=reporters,
-        detected_at=parse_datetime(row["detected_at"]), now=now, state=row["state"], override=override,
+        detected_at=detected_at, now=now, state=row["state"], override=override,
     )
     return {"reporters": reporters, "priority": priority, "now": now.isoformat()}
 
 
+def parse_aware_datetime(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    parsed = parse_datetime(value.strip())
+    if parsed is None or parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(dt_timezone.utc)
+
+
+def is_priority_due(row, saved, live, now):
+    if row["state"] not in ACTIVE or row.get("active_batch"):
+        return False
+    if not isinstance(saved, dict):
+        return True
+    evaluated = parse_aware_datetime(saved.get("as_of"))
+    if evaluated is None or now - evaluated > timedelta(minutes=15):
+        return True
+    override = saved.get("override")
+    if override is not None:
+        expires_at = parse_aware_datetime(override.get("expires_at")) if isinstance(override, dict) else None
+        if expires_at is None or expires_at <= now:
+            return True
+    detected = parse_aware_datetime(row.get("detected_at"))
+    age_floor = saved.get("age_floor")
+    if detected is not None:
+        hours = (now - detected).total_seconds() / 3600
+        if hours >= 96 and age_floor != "High":
+            return True
+        if hours >= 48 and age_floor not in ("Medium", "High"):
+            return True
+    return bool(live and saved.get("effective_band") != live.get("effective_band"))
+
+
 def public_incident(row, now):
     members = row["members"]
+    raw_snapshot = row.get("priority_snapshot")
+    if raw_snapshot in (None, "", "null"):
+        saved = None
+    else:
+        saved = load_json(raw_snapshot, None)
+        if not isinstance(saved, dict):
+            raise FrappeUnavailable()
+    live = saved if row["state"] == "Resolved" else priority_for(row, members, now)["priority"]
+    completed_at = timestamp(row["completed_at"]) if row.get("completed_at") else None
     return {
         "id": row["id"], "title": unescape(row["title"]), "description": unescape(row["description"]),
         "category": row["category"], "state": row["state"], "revision": row["revision"],
         "service": row["service"], "severity": row["severity"], "urgency": row["urgency"],
         "assignee_uuid": row["assignee_uuid"], "assigned_at": row["assigned_at"],
         "detected_at": row["detected_at"], "active_batch": row.get("active_batch"),
-        "restored_at": row.get("restored_at"), "completed_at": row.get("completed_at"),
-        "priority": (json.loads(row["priority_snapshot"]) if row["state"] == "Resolved" else priority_for(row, members, now)["priority"]),
-        "saved_priority": json.loads(row["priority_snapshot"]),
+        "restored_at": row.get("restored_at"), "completed_at": completed_at,
+        "priority": live,
+        "saved_priority": saved,
+        "priority_due": is_priority_due(row, saved, live, now),
         "tickets": [{"id": member["name"], "title": member["subject"], "status": member["status"]}
                     for member in members],
     }
@@ -262,8 +314,12 @@ def matches(request, ticket_id):
                             "candidate": candidate_evidence.fingerprint + "|" + candidate_evidence.activity.isoformat()}
                 if values["expected_evidence"] != expected:
                     raise WorkflowConflict("REVIEW_CHANGED")
+            corpus, _ = candidate_snapshot(client)
+            rejections = rejection_keys(client.review_history(ticket_id), query)
+            available = [item for item in corpus if rejections.get((item.kind, item.id)) !=
+                         (query.fingerprint, item.fingerprint)]
             data = {
-                "review": review_entry(query, candidate_evidence, [candidate_evidence], values["reason"]),
+                "review": review_entry(query, candidate_evidence, available, values["reason"]),
                 "reports": reports, "candidate_modified": candidate["modified"],
             }
             return Response(run_command(client, identity, "reject", data))
@@ -313,10 +369,8 @@ def incidents(request):
                 category=filters.get("category", ""),
             )
             has_more = len(rows) > size
+            # Preserve Frappe's global saved_priority sort across pages.
             items = [public_incident(row, now) for row in rows[:size]]
-            items.sort(key=lambda item: (
-                -BANDS.index(item["priority"]["effective_band"]), -item["priority"]["score"], item["detected_at"], item["id"],
-            ))
             return Response({"items": items, "page": page, "has_more": has_more, "truncated": False})
 
         values = validated(NewIncident, request.data)
@@ -332,11 +386,12 @@ def incidents(request):
         details.update(assignee_uuid=str(values["assignee_uuid"]), category=primary.category,
                        subcategory=primary.subcategory, location=primary.location)
         scoring = priority_for({**details, "detected_at": now.isoformat(), "state": "Open"}, records, now)
+        corpus, _ = candidate_snapshot(client) if len(evidences) > 1 else ([], False)
         # Initial member review breakdowns compare each selected ticket against the primary
-        # ticket (records[0]) and are linked to the newly created incident.name in Frappe.
+        # ticket (records[0]) using the full active snapshot and link to incident.name in Frappe.
         data = {
             "details": details, "reports": {row["name"]: row["modified"] for row in records},
-            "reviews": [review_entry(evidence, primary, evidences) for evidence in evidences], **scoring,
+            "reviews": [review_entry(evidence, primary, corpus) for evidence in evidences], **scoring,
         }
         return Response(run_command(client, identity, "create", data), status=201)
 
@@ -389,7 +444,7 @@ def members(request, incident_id):
             prospective = [member for member in row["members"] if member["name"] not in values["ticket_ids"]]
         candidate = as_evidence(row, "incident")
         evidences = [as_evidence(record, "ticket") for record in records]
-        corpus = [candidate, *evidences]
+        corpus, _ = candidate_snapshot(client)
         data = {
             "incident_id": incident_id, "expected_revision": values["expected_revision"], "reason": values["reason"],
             "reports": {record["name"]: record["modified"] for record in records},

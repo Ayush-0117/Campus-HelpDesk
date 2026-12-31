@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { AccountContext } from "./auth.js";
 import { adminWorkspace, api, csrfToken, message } from "./api.js";
@@ -26,9 +26,30 @@ const pageTitles = [
   [/^\/support\/tickets/, "Support tickets"],
   [/^\/support\/review/, "Duplicate review"],
   [/^\/support\/incidents/, "Incidents"],
+  [/^\/support\/publications\/new$/, "Create draft"],
   [/^\/support\/publications/, "Publications"],
   [/^\/support$/, "Support dashboard"],
 ];
+
+function NewTicketRoute() {
+  const [params] = useSearchParams();
+  return <NewTicket key={params.get("follow_up_of") || "new"} />;
+}
+
+function TicketReviewRoute() {
+  const { id } = useParams();
+  return <TicketReview key={id} />;
+}
+
+function IncidentDetailRoute() {
+  const { id } = useParams();
+  return <IncidentDetail key={id} />;
+}
+
+function PublicationEditorRoute() {
+  const [params] = useSearchParams();
+  return <Editor key={`${params.get("kind") || "Notice"}:${params.get("incident") || ""}`} />;
+}
 
 function Workspace({ user, children }) {
   const { pathname, search } = useLocation();
@@ -36,14 +57,19 @@ function Workspace({ user, children }) {
   const previousPath = useRef(pathname);
 
   useEffect(() => {
-    const kind = new URLSearchParams(search).get("kind");
+    const params = new URLSearchParams(search);
+    const kind = params.get("kind");
     let title;
-    if (pathname.startsWith("/support/publications")) {
+    if (pathname === "/tickets/new" && params.get("follow_up_of")) {
+      title = "Create follow-up";
+    } else if (pathname.startsWith("/support/publications/new")) {
+      title = "Create draft";
+    } else if (pathname.startsWith("/support/publications")) {
       title = kind === "Report" ? "Publications · Reports" : kind === "Notice" ? "Publications · Notices" : "Publications";
     } else {
-      title = pageTitles.find(([pattern]) => pattern.test(pathname))?.[1];
+      title = pageTitles.find(([pattern]) => pattern.test(pathname))?.[1] || "Page not found";
     }
-    document.title = title ? `${title} | Campus Helpdesk` : "Campus Helpdesk";
+    document.title = `${title} | Campus Helpdesk`;
     if (pathname !== previousPath.current) content.current?.focus();
     previousPath.current = pathname;
   }, [pathname, search]);
@@ -81,7 +107,7 @@ function AdminNavigation() {
     for (const link of document.querySelectorAll('.overview-nav a[href^="/admin/support/"]')) {
       const route = link.pathname.slice("/admin".length);
       const linkKind = new URLSearchParams(link.search).get("kind");
-      const ticketDetail = route === "/support/tickets" && pathname.startsWith("/tickets/");
+      const ticketDetail = route === "/support/tickets" && pathname.startsWith("/tickets/") && pathname !== "/tickets/new";
       const current = ticketDetail || ((pathname === route || pathname.startsWith(route + "/"))
         && (!linkKind || kind === linkKind));
       if (current) link.setAttribute("aria-current", "page");
@@ -180,20 +206,26 @@ export function App() {
         <Route path="/notices/:id" element={<PublicationDetail kind="Notice"/>}/>
         <Route path="/reports/:id" element={<PublicationDetail kind="Report"/>}/>
         <Route path="/tickets" element={<TicketList />} />
-        <Route path="/tickets/new" element={<NewTicket />} />
+        <Route path="/tickets/new" element={<NewTicketRoute />} />
         <Route path="/tickets/:id" element={<TicketDetail />} />
         {user.capabilities.read_all_tickets && <>
-          <Route path="/support" element={<Dashboard />} />
-          <Route path="/support/tickets" element={<Dashboard tickets />} />
+          <Route path="/support" element={<Dashboard key="dashboard" />} />
+          <Route path="/support/tickets" element={<Dashboard key="tickets" tickets />} />
           <Route path="/support/publications" element={<PublicationList editor/>}/>
-          <Route path="/support/publications/new" element={<Editor/>}/>
+          <Route path="/support/publications/new" element={<PublicationEditorRoute />}/>
           <Route path="/support/publications/:id" element={<PublicationDetail editor/>}/>
           <Route path="/support/review" element={<ReviewQueue />} />
-          <Route path="/support/review/:id" element={<TicketReview />} />
+          <Route path="/support/review/:id" element={<TicketReviewRoute />} />
           <Route path="/support/incidents" element={<Incidents />} />
-          <Route path="/support/incidents/:id" element={<IncidentDetail />} />
+          <Route path="/support/incidents/:id" element={<IncidentDetailRoute />} />
         </>}
-        <Route path="*" element={<><h1>Page not found</h1><Link to={adminWorkspace ? "/support/tickets" : "/tickets"}>Back to tickets</Link></>} />
+        <Route path="*" element={
+          <section className="max-w-lg rounded-xl border border-neutral-200 bg-white p-6">
+            <h1>Page not found</h1>
+            <p className="mt-2 text-sm text-neutral-600">The page you requested could not be found.</p>
+            <Link className="secondary mt-4 inline-flex min-h-11 items-center" to={adminWorkspace ? "/support/tickets" : "/tickets"}>Back to tickets</Link>
+          </section>
+        } />
       </Routes>
     </Workspace>;
 

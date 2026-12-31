@@ -37,7 +37,7 @@ def score_priority(*, severity, service, urgency, reporters, detected_at, now, s
     if state != "Resolved":
         age_floor = "High" if hours >= 96 else "Medium" if hours >= 48 else None
     computed = higher(base, age_floor) if age_floor else base
-    applied = override if override and now < override["expires_at"] else None
+    applied = override if state != "Resolved" and override and now < override["expires_at"] else None
     effective = applied["band"] if applied else computed
     if age_floor:
         effective = higher(effective, age_floor)

@@ -77,6 +77,15 @@ class M3Scoring(unittest.TestCase):
         self.assertEqual(full["components"]["impact"]["value"], 100)
         resolved = score_priority(**initial, reporters=[], detected_at=NOW - timedelta(days=6), state="Resolved")
         self.assertIsNone(resolved["age_floor"])
+        resolved_override = score_priority(
+            severity="blocked", service="live_exam", urgency="active", reporters=["one"],
+            detected_at=NOW - timedelta(days=6), now=NOW, state="Resolved",
+            override={"band": "Low", "reason": "Fictional override", "expires_at": NOW + timedelta(hours=2)},
+        )
+        self.assertIsNone(resolved_override["override"])
+        self.assertIsNone(resolved_override["age_floor"])
+        self.assertIsNone(resolved_override["critical_floor"])
+        self.assertEqual(resolved_override["effective_band"], resolved_override["base_band"])
 
     def test_protected_age_floors_and_independent_exam(self):
         lower = {"band": "Low", "expires_at": NOW + timedelta(hours=2)}

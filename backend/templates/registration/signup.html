@@ -2,10 +2,10 @@
 {% block title %}Create an account{% endblock %}
 {% block main %}
   <h1>Create a campus account</h1>
-  <p class="help" style="max-width: 34ch; text-wrap: balance;">Use the Student or Staff ID and email recorded by your college.</p>
-  <form method="post">
+  <p class="help signup-help">Use the Student or Staff ID and email recorded by your college.</p>
+  <form method="post" novalidate>
     {% csrf_token %}
-    <div role="alert">{{ form.non_field_errors }}</div>
+    {% if form.non_field_errors %}<div role="alert">{{ form.non_field_errors }}</div>{% endif %}
     {% for field in form.visible_fields %}
       <div class="field">
         {{ field.label_tag }}

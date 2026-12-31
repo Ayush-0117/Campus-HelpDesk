@@ -23,6 +23,7 @@
 [data-tone="high"] { --tone-accent: var(--campus-orange); --tone-bg: #fff2e8; --tone-text: #8c400e; --tone-border: #edd3bf; }
 [data-tone="attention"] { --tone-accent: var(--campus-amber); --tone-bg: #fff6e0; --tone-text: #795000; --tone-border: #ecd9ab; }
 [data-tone="admin"] { --tone-accent: var(--campus-purple); --tone-bg: #f4edff; --tone-text: #5928a6; --tone-border: #e3d2fa; }
+[data-tone="neutral"] { --tone-accent: var(--campus-muted); --tone-bg: var(--campus-sidebar); --tone-text: var(--campus-ink); --tone-border: var(--campus-border); }
 
 .campus-check { display: inline-block; margin-inline-end: .35em; animation: campus-check-in var(--campus-speed) ease-out; }
 .campus-skeleton { animation: campus-loading 1.2s ease-in-out infinite alternate; background: var(--campus-hover); border-radius: 6px; }

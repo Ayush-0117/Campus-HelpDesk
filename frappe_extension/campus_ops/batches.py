@@ -1,6 +1,6 @@
 """Durable batch intent and one committed ticket/event/item per worker transaction."""
 from contextlib import suppress
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import json
 from uuid import NAMESPACE_URL, uuid5
 
@@ -30,6 +30,10 @@ def enqueue(batch_id):
     try:
         frappe.enqueue("campus_ops.batches.process", batch_id=batch_id, queue="short", timeout=600)
     except Exception:
+        # Clear cooldown so Support can immediately retry once the queue recovers.
+        with suppress(Exception):
+            frappe.db.set_value(BATCH, batch_id, "reconcile_requested_at", None, update_modified=False)
+            frappe.db.commit()
         # The batch is already committed. Support can reconcile its durable items.
         frappe.log_error(title="Campus batch enqueue unavailable", message=f"Batch {batch_id} needs reconciliation.")
 
@@ -39,31 +43,74 @@ def enqueue_after_commit(batch_id):
     frappe.db.after_commit.add(lambda: enqueue(batch_id))
 
 
+def state_blocker(incident, action, *, for_update=False):
+    start = action == "start"
+    states = ("Open", "In Progress") if start else ("In Progress",)
+    if incident.active_batch or incident.state not in states:
+        return "INCIDENT_LOCKED"
+    if start and incident.state == "In Progress" and not frappe.db.get_value(
+        BATCH, {"incident": incident.name, "target_status": "In Progress", "state": "Aborted"},
+        "name", for_update=for_update,
+    ):
+        return "INCIDENT_LOCKED"
+    return None
+
+
+def member_eligibility(incident, action, members):
+    start = action == "start"
+    source = "Open" if start else "In Progress"
+    eligible = [ticket for ticket in members if ticket.status == source]
+    blocked = [ticket for ticket in members if not start and ticket.status == "Open"]
+    if not members:
+        reason = "REVIEW_CHANGED"
+    elif blocked or any(ticket.status not in ("Open", "In Progress", "Resolved") for ticket in members):
+        reason = "INVALID_TRANSITION"
+    elif start and incident.state == "In Progress" and not eligible:
+        reason = "INCIDENT_LOCKED"
+    else:
+        reason = None
+    return eligible, blocked, reason
+
+
+def member_snapshot(members):
+    return {str(ticket.name): [ticket.status, str(ticket.modified)] for ticket in members}
+
+
+@frappe.whitelist(methods=["GET"])
+def batch_preview(incident_id, action):
+    require_integration_user()
+    if action not in ("start", "resolve"):
+        frappe.throw("Invalid incident batch action.")
+    try:
+        incident = get_incident(incident_id)
+    except frappe.DoesNotExistError:
+        return {"error": "NOT_FOUND"}
+    members = read_members(incident.name)
+    eligible, blocked, reason = member_eligibility(incident, action, members)
+    return {
+        "revision": incident.revision,
+        "snapshot": member_snapshot(members),
+        "eligible": [str(ticket.name) for ticket in eligible],
+        "blocked": [str(ticket.name) for ticket in blocked],
+        "already_resolved": [str(ticket.name) for ticket in members if ticket.status == "Resolved"],
+        "blocked_reason": state_blocker(incident, action) or reason,
+    }
+
+
 def begin(data, actor, action):
     incident = get_incident(data["incident_id"], for_update=True)
     if incident.revision != data["expected_revision"]:
         return {"error": "STALE_REVISION"}, {}, None
-    start = action == "start"
-    states = ("Open", "In Progress") if start else ("In Progress",)
-    if incident.active_batch or incident.state not in states:
-        return {"error": "INCIDENT_LOCKED"}, {}, None
-    resuming_start = start and incident.state == "In Progress"
-    if resuming_start and not frappe.db.get_value(
-        BATCH, {"incident": incident.name, "target_status": "In Progress", "state": "Aborted"},
-        "name", for_update=True,
-    ):
-        return {"error": "INCIDENT_LOCKED"}, {}, None
+    if reason := state_blocker(incident, action, for_update=True):
+        return {"error": reason}, {}, None
     members = read_members(incident.name, for_update=True)
-    snapshot = {str(t.name): [t.status, str(t.modified)] for t in members}
-    if not members or snapshot != data["preview"]:
+    if member_snapshot(members) != data["preview"]:
         return {"error": "REVIEW_CHANGED"}, {}, None
-    source = "Open" if start else "In Progress"
-    eligible = [ticket for ticket in members if ticket.status == source]
-    if any(ticket.status not in ("Open", "In Progress", "Resolved") for ticket in members):
-        return {"error": "INVALID_TRANSITION"}, {}, None
-    if resuming_start and not eligible:
-        return {"error": "INCIDENT_LOCKED"}, {}, None
-    if not start and (not data["note"].strip() or any(t.status == "Open" for t in members)):
+    eligible, _, reason = member_eligibility(incident, action, members)
+    if reason:
+        return {"error": reason}, {}, None
+    start = action == "start"
+    if not start and not data["note"].strip():
         return {"error": "INVALID_TRANSITION"}, {}, None
     target = "In Progress" if start else "Resolved"
     batch = frappe.get_doc(
@@ -207,8 +254,8 @@ def finalize(incident, batch):
         incident.state = "Resolved"
         if batch.get("final_priority"):
             incident.priority_snapshot = batch.final_priority
-        # Completion is verified here. Service restoration time may still be unknown.
-        incident.completed_at = str(now)
+        # Completion is verified here as UTC ISO-8601. Service restoration time may still be unknown.
+        incident.completed_at = datetime.now(timezone.utc).isoformat()
     incident.active_batch = None
     incident.revision += 1
     incident.save(ignore_permissions=True)

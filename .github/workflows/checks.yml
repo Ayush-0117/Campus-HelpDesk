@@ -32,15 +32,18 @@ jobs:
       - run: npm run build --prefix frontend
       - run: test -s frontend/dist/index.html && test -s frontend/dist/.vite/manifest.json
       - run: npm audit --prefix frontend --audit-level=high
-      - run: python -m pip install -r backend/requirements.txt -r backend/requirements-runtime.txt openapi-spec-validator==0.7.2 ruff pip-audit
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r backend/requirements.txt -r backend/requirements-runtime.txt openapi-spec-validator==0.7.2 ruff==0.14.10 pip-audit==2.10.0
       - run: python -m pip check
       # Temporary ignore: CVE-2026-137940 affects Pillow ImageMath DIV_I/MOD_I on crafted Mode "I" TIFFs.
       # Campus Helpdesk accepts only JPEG/PNG/WebP and never calls ImageMath. Remove once Pillow 13.1.0 ships on PyPI.
       - run: pip-audit --local --ignore-vuln CVE-2026-137940
       - run: ruff check --select E7,E9,F backend frappe_extension scripts
-      - run: bash -c 'shopt -s globstar && for f in scripts/*.sh scripts/**/*.sh; do bash -n "$f"; done'
+      - run: bash -c 'shopt -s globstar && for f in scripts/**/*.sh; do bash -n "$f" || exit "$?"; done'
       - run: python -m compileall -q backend frappe_extension scripts
       - run: python -m unittest discover -s scripts -v
+        env:
+          DJANGO_SECRET_KEY: fictional-ci-only-key-for-django-system-check
       - run: python scripts/m3/check_scoring.py
       - run: python backend/manage.py check
         env:
@@ -87,6 +90,12 @@ jobs:
           ENV
           docker compose --env-file "$tmp_env" -f compose.yaml config -q
           docker compose --env-file "$tmp_env" -f compose.yaml -f compose.staging.yaml config -q
+      - name: Validate Caddyfile
+        run: |
+          tls_dir=$(mktemp -d)
+          trap 'rm -rf "$tls_dir"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tls_dir/key.pem" -out "$tls_dir/cert.pem" -days 1 -subj "/CN=staging.example.edu" >/dev/null 2>&1
+          docker run --rm -e CAMPUS_STAGING_HOST=staging.example.edu -e DJANGO_HSTS_SECONDS=31536000 -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$tls_dir:/run/campus-tls:ro" docker.io/library/caddy:2.10-alpine caddy validate --config /etc/caddy/Caddyfile
       - name: Build backend demo image
         uses: docker/build-push-action@v6
         with:

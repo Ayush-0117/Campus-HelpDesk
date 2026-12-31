@@ -13,6 +13,13 @@ backup_root=${CAMPUS_BACKUP_DIR:-$project/private/backups}
 mkdir -p "$backup_root"
 chmod 0700 "$backup_root"
 dest=$(mktemp -d "$backup_root/compose-backup-XXXXXXXX")
+backup_complete=0
+cleanup_incomplete() {
+    if [[ $backup_complete != 1 ]]; then
+        rm -rf "$dest"
+    fi
+}
+trap cleanup_incomplete EXIT
 
 if docker compose version >/dev/null 2>&1; then
     compose=(docker compose)
@@ -44,7 +51,18 @@ rm -f "$dest/frappe-backup.tar"
     MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb-dump -u root --single-transaction --no-tablespaces campus_auth
 ' >"$dest/campus_auth.sql"
 
+if ! "${cmd[@]}" exec -T django sh -ec 'tar -C /var/lib/campus-frappe -cf - .' >"$dest/frappe-integration.tar"; then
+    rm -f "$dest/frappe-integration.tar"
+    if [[ ${CAMPUS_STAGING_BACKUP:-0} == 1 ]]; then
+        echo "Failed to archive frappe-integration volume from django container." >&2
+        exit 1
+    fi
+    echo "WARNING: frappe-integration volume was not archived (django container unavailable)." >&2
+fi
+
 test -s "$dest/campus_auth.sql"
 gzip -t "$dest"/*.sql.gz
 tar tf "$dest"/*private-files.tar >/dev/null
+backup_complete=1
 echo "Protected Compose backup: $dest"
+echo "Note: keep the deployment .env file backed up separately in secure storage."

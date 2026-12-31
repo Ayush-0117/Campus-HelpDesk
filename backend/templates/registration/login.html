@@ -2,7 +2,15 @@
 {% block title %}Sign in{% endblock %}
 {% block main %}
   <h1>Sign in</h1>
-  {% for message in messages %}<p class="success" role="status"><span class="campus-check" aria-hidden="true">✓</span>{{ message }}</p>{% endfor %}
+  {% for message in messages %}
+    {% if 'error' in message.tags %}
+      <p class="notice" role="alert">{{ message }}</p>
+    {% elif 'warning' in message.tags %}
+      <p class="warning" role="status">{{ message }}</p>
+    {% else %}
+      <p class="success" role="status"><span class="campus-check" aria-hidden="true">✓</span>{{ message }}</p>
+    {% endif %}
+  {% endfor %}
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}

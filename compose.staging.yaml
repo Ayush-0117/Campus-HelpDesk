@@ -1,6 +1,7 @@
 # Use a separate Compose project and local staging certificate, with fictional data.
 # Internal service-to-service traffic (e.g. http://web:8000) is unencrypted on the single-host
-# Docker bridge network; split-host deployments must add TLS/mTLS between Django and Frappe.
+# Docker bridge network; split-host deployments must add TLS/mTLS between Django and Frappe and
+# narrow DJANGO_TRUSTED_PROXIES to Caddy's exact proxy IP/CIDR.
 x-staging-logging: &staging-logging
   driver: json-file
   options:
@@ -150,11 +151,26 @@ services:
       DJANGO_ALLOWED_HOSTS: ${CAMPUS_STAGING_HOST:-localhost}
       DJANGO_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-31536000}
       DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
-      DJANGO_TRUSTED_PROXIES: ${DJANGO_TRUSTED_PROXIES:-}
+      DJANGO_TRUSTED_PROXIES: ${DJANGO_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       DJANGO_SESSION_AGE: ${DJANGO_SESSION_AGE:-28800}
-      CAMPUS_RATE_CACHE: ${CAMPUS_RATE_CACHE:-redis://redis-rate:6379/0}
+      CAMPUS_RATE_CACHE: ${CAMPUS_RATE_CACHE:-}
+      REDIS_RATE_PASSWORD: ${REDIS_RATE_PASSWORD:-}
+    networks: [default, edge-net]
     volumes: !override [frappe-integration:/var/lib/campus-frappe:ro]
-    command: [sh, -ec, 'export FRAPPE_TIME_ZONE="$${FRAPPE_TIME_ZONE:-$$(cat /var/lib/campus-frappe/timezone)}"; exec python -m gunicorn --bind 0.0.0.0:8081 --worker-class gthread --workers 2 --threads 4 --timeout 30 --max-requests 1000 --max-requests-jitter 100 config.wsgi:application']
+    command:
+      - sh
+      - -ec
+      - |
+        test -r "$$FRAPPE_CREDENTIAL_FILE" || { echo 'Run the Compose setup service first.'; exit 1; }
+        if [ -z "$${FRAPPE_TIME_ZONE:-}" ] && [ -r /var/lib/campus-frappe/timezone ]; then
+          FRAPPE_TIME_ZONE="$$(cat /var/lib/campus-frappe/timezone)"
+        fi
+        export FRAPPE_TIME_ZONE="$${FRAPPE_TIME_ZONE:-UTC}"
+        if [ -z "$${CAMPUS_RATE_CACHE:-}" ]; then
+          CAMPUS_RATE_CACHE="$$(python -c 'import os; from urllib.parse import quote; pw=os.environ.get("REDIS_RATE_PASSWORD",""); print(f"redis://:{quote(pw, safe=chr(0)[:0])}@redis-rate:6379/0" if pw else "redis://redis-rate:6379/0")')"
+          export CAMPUS_RATE_CACHE
+        fi
+        exec python -m gunicorn --bind 0.0.0.0:8081 --worker-class gthread --workers 2 --threads 4 --timeout 30 --max-requests 1000 --max-requests-jitter 100 config.wsgi:application
     healthcheck:
       test: [CMD, python, manage.py, campus_readiness]
       timeout: 12s
@@ -176,6 +192,8 @@ services:
         CAMPUS_GID: ${CAMPUS_GID:-1000}
     environment:
       CAMPUS_STAGING_HOST: ${CAMPUS_STAGING_HOST:-localhost}
+      DJANGO_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-31536000}
+    networks: [edge-net]
     ports: ["127.0.0.1:8443:8443"]
     volumes:
       - ${CAMPUS_TLS_DIR:-./private/staging-tls}:/run/campus-tls:ro
@@ -194,3 +212,5 @@ services:
           memory: 256M
   frontend:
     profiles: !override [demo-only]
+networks:
+  edge-net: {}

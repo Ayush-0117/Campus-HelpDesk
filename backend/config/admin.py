@@ -1,4 +1,5 @@
 import json
+import logging
 
 from unfold.sites import UnfoldAdminSite
 from django.contrib import admin
@@ -9,6 +10,8 @@ from django.shortcuts import render
 from django.views.decorators.http import require_safe
 
 from accounts.permissions import can_read_all
+
+LOGGER = logging.getLogger(__name__)
 
 
 class CampusAdminSite(UnfoldAdminSite):
@@ -47,11 +50,21 @@ def workspace(request):
         "is_react_workspace": True,
     }
     if settings.FRONTEND_DIST:
-        manifest = json.loads((settings.FRONTEND_DIST / ".vite" / "manifest.json").read_text())
-        entry = manifest["src/main.jsx"]
-        styles = list(entry.get("css", []))
-        for imported in entry.get("imports", []):
-            styles.extend(manifest[imported].get("css", []))
-        context["workspace_script"] = f"campus/{entry['file']}"
-        context["workspace_css"] = [f"campus/{file}" for file in dict.fromkeys(styles)]
+        try:
+            manifest = json.loads((settings.FRONTEND_DIST / ".vite" / "manifest.json").read_text())
+            if not isinstance(manifest, dict):
+                raise ValueError("Manifest must be an object")
+            entry = manifest["src/main.jsx"]
+            if not isinstance(entry, dict) or not isinstance(entry.get("file"), str):
+                raise ValueError("Manifest entry is invalid")
+            styles = list(entry.get("css", []))
+            for imported in entry.get("imports", []):
+                styles.extend(manifest[imported].get("css", []))
+            context["workspace_script"] = f"campus/{entry['file']}"
+            context["workspace_css"] = [f"campus/{file}" for file in dict.fromkeys(styles)]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            LOGGER.exception("Failed to load frontend manifest for admin workspace")
+            response = render(request, "errors/500.html", {"request_id": getattr(request, "request_id", None)}, status=503)
+            response["Cache-Control"] = "no-store"
+            return response
     return render(request, "admin/workspace.html", context)

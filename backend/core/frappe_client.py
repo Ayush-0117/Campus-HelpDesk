@@ -231,6 +231,10 @@ class FrappeClient:
         except requests.RequestException:
             raise FrappeUnavailable() from None
 
+    def batch_preview(self, incident_id, action):
+        return self._request("GET", dict, "/api/method/campus_ops.batches.batch_preview",
+                             envelope="message", params={"incident_id": incident_id, "action": action})
+
     def batch(self, batch_id, retry=False, *, failure_start=0, failure_limit=50):
         path = "/api/method/campus_ops.batches." + ("reconcile" if retry else "batch_details")
         options = {"batch_id": batch_id, "failure_start": failure_start, "failure_limit": failure_limit}
@@ -240,6 +244,9 @@ class FrappeClient:
 
     def publications(self, payload):
         return self._request("POST", dict, "/api/method/campus_ops.publications.browse", envelope="message", json=payload)
+
+    def publication_preview(self, payload):
+        return self._request("POST", dict, "/api/method/campus_ops.publications.preview", envelope="message", json=payload)
 
     def dashboard(self, options):
         return self._request("POST", dict, "/api/method/campus_ops.dashboard.dashboard", envelope="message",

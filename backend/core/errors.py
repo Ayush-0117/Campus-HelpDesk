@@ -1,13 +1,32 @@
+import json
+import re
+
 from django.http import JsonResponse
 from django.shortcuts import render
 from rest_framework import exceptions
+from rest_framework.response import Response
 from rest_framework.views import exception_handler
+
+IMAGE_UPLOAD_ERROR_PATH = re.compile(r"/tickets/[^/]+/files/$")
+
+
+class RequestTooLarge(Exception):
+    pass
 
 
 class FrappeUnavailable(exceptions.APIException):
     status_code = 503
     default_code = "FRAPPE_UNAVAILABLE"
     default_detail = "Helpdesk is temporarily unavailable. Try again shortly."
+
+
+def load_json(value, default=None):
+    if value is None or value == "":
+        return default
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        raise FrappeUnavailable() from None
 
 
 class DatabaseUnavailable(exceptions.APIException):
@@ -83,10 +102,18 @@ def error_response(request, status, code=None, message=None):
 
 
 def api_error(exc, context):
+    request = context.get("request")
+    if isinstance(exc, RequestTooLarge):
+        path = getattr(request, "path_info", "") or ""
+        if IMAGE_UPLOAD_ERROR_PATH.search(path):
+            return Response(
+                error_data(request, 413, "IMAGE_TOO_LARGE", "Each image must be 5 MB or smaller."),
+                status=413,
+            )
+        return Response(error_data(request, 413), status=413)
     response = exception_handler(exc, context)
     if response is None:
         return None
-    request = context.get("request")
     fields = response.data if isinstance(exc, exceptions.ValidationError) else None
     if fields is not None:
         response.data = error_data(request, response.status_code, message="Check the submitted fields.")
@@ -94,7 +121,8 @@ def api_error(exc, context):
     elif isinstance(exc, (FrappeUnavailable, DatabaseUnavailable, CacheUnavailable, KeyConflict, WorkflowConflict)):
         response.data = error_data(request, response.status_code, exc.default_code, exc.default_detail)
     elif response.status_code == 413 and getattr(exc, "default_code", None) == "IMAGE_TOO_LARGE":
-        response.data = error_data(request, 413, "IMAGE_TOO_LARGE", "Each image must be 5 MB or smaller.")
+        detail = str(getattr(exc, "detail", "") or "Each image must be 5 MB or smaller.")
+        response.data = error_data(request, 413, "IMAGE_TOO_LARGE", detail)
     elif response.status_code == 413:
         response.data = error_data(request, 413)
     elif isinstance(exc, exceptions.PermissionDenied) and str(exc.detail).startswith("CSRF Failed:"):

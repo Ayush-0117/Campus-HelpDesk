@@ -9,6 +9,7 @@ const nextStatus = { Open: "In Progress", "In Progress": "Resolved" };
 export function StatusAction({ ticket, consistent, refresh }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [noteInvalid, setNoteInvalid] = useState(false);
   const [busy, setBusy] = useState(false);
   const attempt = useRef(null);
   const pending = useRef(false);
@@ -27,6 +28,7 @@ export function StatusAction({ ticket, consistent, refresh }) {
     const resolution_note = resolving ? note.trim() : "";
     if (resolving && !resolution_note) {
       setError("Enter a resolution note.");
+      setNoteInvalid(true);
       return;
     }
     const command = { status, expected_revision: ticket.revision, resolution_note };
@@ -37,6 +39,7 @@ export function StatusAction({ ticket, consistent, refresh }) {
     pending.current = true;
     setBusy(true);
     setError("");
+    setNoteInvalid(false);
     try {
       await api.patch(`tickets/${encodeURIComponent(ticket.id)}/status/`, command, {
         headers: { "Idempotency-Key": attempt.current.key },
@@ -44,7 +47,10 @@ export function StatusAction({ ticket, consistent, refresh }) {
       if (mountedRef.current) refresh();
     } catch (failure) {
       const notes = failure.response?.data?.error?.fields?.resolution_note;
-      if (mountedRef.current) setError(notes?.[0] || message(failure));
+      if (mountedRef.current) {
+        setError(notes?.[0] || message(failure));
+        setNoteInvalid(Boolean(notes?.length));
+      }
     } finally {
       pending.current = false;
       if (mountedRef.current) setBusy(false);
@@ -56,8 +62,8 @@ export function StatusAction({ ticket, consistent, refresh }) {
     <h2 className="text-lg font-semibold">Update status</h2>
     {resolving && <label className="mt-3 block">
       Resolution note
-      <textarea value={note} onChange={(event) => setNote(event.target.value)} required maxLength={2000}
-        rows={3} aria-invalid={Boolean(error)} disabled={busy} aria-describedby="resolution-note-help" />
+      <textarea value={note} onChange={(event) => { setNote(event.target.value); setNoteInvalid(false); }} required maxLength={2000}
+        rows={3} aria-invalid={noteInvalid || undefined} disabled={busy} aria-describedby="resolution-note-help" />
       <span id="resolution-note-help" className="mt-1 block font-normal text-neutral-600">
         The requester will see this note in the ticket history.
       </span>

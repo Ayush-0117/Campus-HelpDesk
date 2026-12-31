@@ -8,7 +8,7 @@ export function SearchField({ label, value, onSearch, placeholder }) {
   const submit = useRef(onSearch);
   useEffect(() => { submit.current = onSearch; }, [onSearch]);
   useEffect(() => {
-    if (value !== lastEmittedRef.current && document.activeElement !== inputRef.current) {
+    if (value !== lastEmittedRef.current) {
       clearTimeout(timer.current);
       setDraft(value);
       lastEmittedRef.current = value;

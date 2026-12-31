@@ -172,7 +172,7 @@ try {
   await support.getByRole("button", { name: "Create incident" }).click();
   await support.getByRole("heading", { name: "Fictional browser incident" }).waitFor();
   await support.getByRole("heading", { name: "Priority breakdown" }).waitFor();
-  await support.getByText("1 distinct reporters", { exact: false }).waitFor();
+  await support.getByText(/1 distinct reporter\b/).waitFor();
   await support.getByLabel("Severity", { exact: false }).selectOption("blocked");
   await support.getByLabel("Service", { exact: false }).selectOption("live_exam");
   await support.getByRole("button", { name: "Save assignment and impact" }).click();

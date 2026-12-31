@@ -1,6 +1,4 @@
 """Support-only priority using the ticket's native timestamps and immutable requester."""
-import json
-
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
@@ -8,7 +6,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from core.errors import WorkflowConflict
+from core.errors import FrappeUnavailable, WorkflowConflict, load_json
 from core.frappe_client import FrappeClient
 from tickets.catalog import INCIDENT, OWNER, REVISION, SUBCATEGORY
 from tickets.serializers import TextInput
@@ -38,12 +36,19 @@ class TicketTriage(Revision):
 
 
 def evaluate(row, now, changes=None):
-    stored = json.loads(row.get(TRIAGE) or "{}")
+    stored = load_json(row.get(TRIAGE), {})
+    if not isinstance(stored, dict):
+        raise FrappeUnavailable()
     inputs = {**stored, **(changes or {})}
     service = inputs.get("service") or service_for(row["ticket_type"], row.get(SUBCATEGORY)) or "ordinary"
     override = inputs.get("override")
-    if override:
-        override = {**override, "expires_at": parse_datetime(override["expires_at"])}
+    if override is not None:
+        if not isinstance(override, dict) or not override.get("expires_at"):
+            raise FrappeUnavailable()
+        expires_at = parse_datetime(override["expires_at"])
+        if expires_at is None or timezone.is_naive(expires_at):
+            raise FrappeUnavailable()
+        override = {**override, "expires_at": expires_at}
         if override["expires_at"] <= now:
             inputs["override"] = None
 
@@ -54,7 +59,7 @@ def evaluate(row, now, changes=None):
 
 
 def stored_snapshot(row):
-    return json.loads(row.get(SCORE) or "null")
+    return load_json(row.get(SCORE), None)
 
 
 @api_view(["GET", "PATCH"])

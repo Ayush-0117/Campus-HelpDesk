@@ -9,8 +9,15 @@ body.campus-admin-login { background: var(--campus-sidebar); color: var(--campus
 }
 .campus-admin-login #login-form input:not([type="hidden"]) {
   background: #fff;
-  border-color: var(--campus-muted);
+  border: 1px solid var(--campus-muted);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
   color: var(--campus-ink);
+  min-height: 44px;
+}
+.campus-admin-login nav[aria-label="Back"] a {
+  display: inline-flex;
+  align-items: center;
   min-height: 44px;
 }
 .campus-admin-login #login-form button[type="submit"] {

@@ -10,7 +10,7 @@ from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
-from core.errors import KeyConflict
+from core.errors import FrappeUnavailable, KeyConflict, WorkflowConflict
 from core.frappe_client import FrappeClient
 from .serializers import StrictSerializer
 from .views import scoped_ticket
@@ -86,6 +86,18 @@ def sanitize_image(file):
                 with BytesIO() as buffer:
                     converted.save(buffer, format=image_format)
                     content = buffer.getvalue()
+                if len(content) > MAX_BYTES and image_format == "PNG":
+                    with BytesIO() as buffer:
+                        converted.save(buffer, format="PNG", optimize=True, compress_level=9)
+                        retry = buffer.getvalue()
+                    if len(retry) < len(content):
+                        content = retry
+                elif len(content) > MAX_BYTES and image_format == "WEBP":
+                    with BytesIO() as buffer:
+                        converted.save(buffer, format="WEBP", lossless=False, quality=75, method=6)
+                        retry = buffer.getvalue()
+                    if len(retry) < len(content):
+                        content = retry
             finally:
                 if converted is not None and converted is not oriented and converted is not original:
                     converted.close()
@@ -94,7 +106,7 @@ def sanitize_image(file):
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         raise ValidationError({"file": "Choose a valid JPEG, PNG or WebP image."}) from None
     if len(content) > MAX_BYTES:
-        raise ImageTooLarge()
+        raise ImageTooLarge(detail="Processed image exceeds 5 MB. Upload a smaller or compressed image.")
     return FORMATS[image_format], content
 
 
@@ -110,14 +122,16 @@ def metadata(row, index=None):
 @parser_classes([MultiPartParser])
 def ticket_files(request, ticket_id):
     with FrappeClient() as client:
-        scoped_ticket(client, request.user, ticket_id, ["name"])
+        prefix = hashlib.sha256(ticket_id.encode()).hexdigest()[:16]
         if request.method == "GET":
+            scoped_ticket(client, request.user, ticket_id, ["name"], known_status=False)
             rows = [
-                row for row in client.ticket_files(ticket_id)
+                row for row in client.ticket_files(ticket_id, [["file_name", "like", f"campus-{prefix}-%"]])
                 if EVIDENCE_NAME.fullmatch(row.get("file_name") or "")
             ]
             return Response([metadata(row, index) for index, row in enumerate(rows, 1)])
 
+        scoped_ticket(client, request.user, ticket_id, ["name"])
         length = request.META.get("CONTENT_LENGTH")
         if length and length.isdecimal() and int(length) > MAX_BYTES + 64 * 1024:
             raise ImageTooLarge()
@@ -128,14 +142,17 @@ def ticket_files(request, ticket_id):
         uploaded = form.validated_data["file"]
         original_sha256 = digest_upload(uploaded)
         (extension, content_type), content = sanitize_image(uploaded)
-        prefix = hashlib.sha256(ticket_id.encode()).hexdigest()[:16]
         stem = f"campus-{prefix}-{form.validated_data['upload_id']}"
         filename = f"{stem}.{extension}"
         row = client.upload_ticket_image(ticket_id, filename, content, content_type, original_sha256)
         if row.get("error") == "IMAGE_LIMIT":
             raise ValidationError({"file": "This ticket already has five private images."})
+        if row.get("error") == "INVALID_STATE":
+            raise WorkflowConflict("INVALID_STATE")
         if row.get("error") == "IDEMPOTENCY_CONFLICT":
             raise KeyConflict()
+        if "replayed" not in row or "name" not in row:
+            raise FrappeUnavailable()
         return Response(metadata(row), status=200 if row["replayed"] else 201)
 
 
@@ -145,7 +162,7 @@ def ticket_image(request, ticket_id, file_id):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,140}", file_id):
         raise NotFound()
     with FrappeClient() as client:
-        scoped_ticket(client, request.user, ticket_id, ["name"])
+        scoped_ticket(client, request.user, ticket_id, ["name"], known_status=False)
         rows = client.ticket_files(ticket_id, [["name", "=", file_id]], limit=1)
         if not rows:
             raise NotFound()

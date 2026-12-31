@@ -1,7 +1,7 @@
 """Verify T03–T05 through the real Django API on a disposable M2 site."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPSConnection
 import json
 import os
 from pathlib import Path
@@ -144,7 +144,11 @@ lost_key = uuid4()
 headers = operation_headers(support, lost_key)
 headers.update({"Content-Type": "application/json",
                 "Cookie": "; ".join(f"{key}={value}" for key, value in support.cookies.items())})
-with closing(HTTPConnection("127.0.0.1", 8080, timeout=5)) as upstream:
+parsed_origin = urlsplit(ORIGIN)
+conn_cls = HTTPSConnection if parsed_origin.scheme == "https" else HTTPConnection
+origin_host = parsed_origin.hostname or "127.0.0.1"
+origin_port = parsed_origin.port or (443 if parsed_origin.scheme == "https" else 80)
+with closing(conn_cls(origin_host, origin_port, timeout=5)) as upstream:
     upstream.request("PATCH", lost_path + "status/",
                      body=json.dumps({"status": "In Progress", "expected_revision": 1}), headers=headers)
     # Deliberately discard the browser-facing response.

@@ -1,16 +1,17 @@
-import json
 from datetime import timezone as dt_timezone
+from html import unescape
 
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from accounts.models import User
 from accounts.permissions import can_read_all, group_names
+from core.errors import FrappeUnavailable, load_json
 from core.frappe_client import FrappeClient
-from incidents.views import operation, run_command, validated
+from incidents.views import SupportAccess, check_result, operation, run_command, validated
 from tickets.views import timestamp
 from tickets.serializers import SingleLineText, StrictSerializer, TextInput
 
@@ -63,6 +64,14 @@ class Change(StrictSerializer):
     values = Content(required=False)
     confirmed = serializers.BooleanField(default=False)
     reason = TextInput(max_length=500, required=False, allow_blank=True)
+    # No default so omitted preview_token preserves legacy Idempotency-Key digests.
+    preview_token = serializers.RegexField(r"^[a-f0-9]{64}$", required=False)
+
+
+class PreviewRequest(StrictSerializer):
+    publication_id = serializers.RegexField(r"^[A-Za-z0-9_-]{1,140}$", required=False, allow_blank=False)
+    expected_revision = serializers.IntegerField(min_value=0, default=0)
+    values = Content()
 
 
 def safe_row(row, editor):
@@ -70,12 +79,58 @@ def safe_row(row, editor):
     data["id"] = row["name"]
     data["updated_at"] = timestamp(row["modified"])
     if row["kind"] == "Report":
-        fields = json.loads(row["report_fields"] or "{}")
-        data["report_fields"] = {key: fields[key] for key in ("service", "area", "unique_reporters", "restored_at",
-                                 "verified_start", "root_cause", "resolution_actions", "preventive_steps") if key in fields}
+        fields = load_json(row.get("report_fields"), {})
+        if not isinstance(fields, dict):
+            raise FrappeUnavailable()
+        report_fields = {key: fields[key] for key in ("service", "area", "unique_reporters", "restored_at",
+                         "verified_start", "root_cause", "resolution_actions", "preventive_steps") if key in fields}
+        if isinstance(report_fields.get("area"), str):
+            report_fields["area"] = unescape(report_fields["area"])
+        data["report_fields"] = report_fields
     if editor:
         data.update({key: row[key] for key in ("state", "audience", "department", "revision", "incident")})
     return data
+
+
+@api_view(["POST"])
+@permission_classes([SupportAccess])
+def preview_publication(request):
+    now = timezone.now().isoformat(timespec="microseconds")
+    data = validated(PreviewRequest, request.data)
+    publication_id = data.get("publication_id")
+    revision = data["expected_revision"]
+    values = data["values"]
+    if (publication_id is None) != (revision == 0):
+        raise ValidationError({"expected_revision": "Provide the current revision for an existing publication, or 0 for a new draft."})
+    if values["kind"] != "Report":
+        raise ValidationError({"values": {"kind": "Preview is supported for resolved incident reports."}})
+    if values.get("expires_at") and values["expires_at"] <= now:
+        raise ValidationError({"expires_at": "Choose a future expiry."})
+    with FrappeClient() as client:
+        result = check_result(client.publication_preview({
+            "publication_id": publication_id, "expected_revision": revision, "values": values,
+        }))
+    report_facts = result.get("report_facts")
+    normalized_values = result.get("values")
+    revision_out = result.get("revision")
+    preview_token = result.get("preview_token")
+    if (
+        not isinstance(report_facts, dict)
+        or not isinstance(normalized_values, dict)
+        or isinstance(revision_out, bool)
+        or not isinstance(revision_out, int)
+        or not isinstance(preview_token, str)
+    ):
+        raise FrappeUnavailable()
+    facts = dict(report_facts)
+    if isinstance(facts.get("area"), str):
+        facts["area"] = unescape(facts["area"])
+    return Response({
+        "revision": revision_out,
+        "preview_token": preview_token,
+        "values": normalized_values,
+        "report_facts": facts,
+    })
 
 
 @api_view(["GET", "POST", "PATCH"])
@@ -110,8 +165,13 @@ def publications(request, publication_id=None, editor=False):
             raise ValidationError("Save a complete draft before publishing.")
         if action in ("publish", "archive") and not data["confirmed"]:
             raise ValidationError("Review and confirm the publication action.")
+        if (action != "publish" or values.get("kind") != "Report") and "preview_token" in data:
+            raise ValidationError({"preview_token": "Supply a preview token only when publishing a report."})
         if values.get("expires_at") and values["expires_at"] <= now:
             raise ValidationError({"expires_at": "Choose a future expiry."})
-        result = run_command(client, identity, "publication", {"id": publication_id, "verb": action, "values": values,
-                             "expected_revision": data["expected_revision"], "now": now, "reason": data.get("reason", "")})
+        payload = {"id": publication_id, "verb": action, "values": values,
+                   "expected_revision": data["expected_revision"], "now": now, "reason": data.get("reason", "")}
+        if "preview_token" in data:
+            payload["preview_token"] = data["preview_token"]
+        result = run_command(client, identity, "publication", payload)
         return Response(result, status=200 if publication_id else 201)

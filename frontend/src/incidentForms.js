@@ -9,6 +9,22 @@ export const severities = { minor: "Minor inconvenience", degraded: "Degraded", 
 export const urgencies = { routine: "Routine", day: "Deadline within a day", active: "Active exam or critical deadline" };
 export const priorityBands = ["Low", "Medium", "High", "Urgent"];
 
+export function flattenFieldErrors(value, prefix = "") {
+  if (value == null) return [];
+  if (typeof value === "string") return [prefix ? `${prefix}: ${value}` : value];
+  if (Array.isArray(value)) return value.flatMap((entry) => flattenFieldErrors(entry, prefix));
+  if (typeof value === "object") {
+    return Object.entries(value).flatMap(([key, entry]) => {
+      const label = key === "values" ? "" : key.replaceAll("_", " ");
+      const nextPrefix = label
+        ? (prefix ? `${prefix} ${label}` : (typeof entry === "object" && entry !== null && !Array.isArray(entry) ? label : ""))
+        : prefix;
+      return flattenFieldErrors(entry, nextPrefix);
+    });
+  }
+  return [String(value)];
+}
+
 export function useIncidentMutation() {
   const attempt = useRef(null);
   const pending = useRef(false);
@@ -41,7 +57,8 @@ export function useIncidentMutation() {
     } catch (failure) {
       const fields = failure.response?.data?.error?.fields;
       if (mountedRef.current) {
-        setError(fields ? Object.values(fields).flat().join(" ") : message(failure));
+        const joined = fields ? flattenFieldErrors(fields).filter(Boolean).join(" ") : "";
+        setError(joined || message(failure));
       }
     } finally {
       pending.current = false;

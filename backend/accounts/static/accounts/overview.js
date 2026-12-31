@@ -8,6 +8,11 @@ let activeController;
 
 async function read(path, signal) {
   const response = await fetch(path, { cache: "no-store", signal });
+  if (response.status === 401 || response.status === 403) {
+    const err = new Error("Session expired");
+    err.auth = true;
+    throw err;
+  }
   if (!response.ok) throw new Error("Dashboard unavailable");
   return response.json();
 }
@@ -21,25 +26,33 @@ function incidentRow(item) {
   heading.className = "queue-title";
   const title = document.createElement("span");
   title.textContent = item.title;
-  const badge = document.createElement("span");
-  badge.className = "queue-badge";
-  const useState = ["Resolved", "In Progress", "Resolving"].includes(item.state);
-  const label = item.state === "Resolved" || (useState && !["Urgent", "High"].includes(item.priority))
-    ? item.state : item.priority || item.state;
   const tones = {
     Urgent: "urgent", High: "high", Medium: "attention", "In Progress": "info",
     Resolving: "info", Resolved: "progress",
   };
-  badge.dataset.tone = tones[label] || "neutral";
-  badge.textContent = label;
+  const badgeWrap = document.createElement("div");
+  badgeWrap.className = "queue-badges";
+  if (item.priority) {
+    const pBadge = document.createElement("span");
+    pBadge.className = "queue-badge";
+    pBadge.dataset.tone = tones[item.priority] || "neutral";
+    pBadge.textContent = item.state === "Resolved" ? `Final · ${item.priority}` : item.priority;
+    badgeWrap.append(pBadge);
+  }
+  const sBadge = document.createElement("span");
+  sBadge.className = "queue-badge";
+  sBadge.dataset.tone = tones[item.state] || "neutral";
+  sBadge.textContent = item.state;
+  badgeWrap.append(sBadge);
   heading.append(title);
   const meta = document.createElement("span");
   meta.className = "queue-meta";
-  const total = item.reporters;
+  const rawTotal = item.reporters;
+  const total = typeof rawTotal === "number" && Number.isFinite(rawTotal) ? rawTotal : null;
   meta.textContent = total === null ? "Reporter count unavailable" : `${total} ${total === 1 ? "reporter" : "reporters"}`;
   heading.append(meta);
-  link.dataset.tone = badge.dataset.tone;
-  link.append(heading, badge);
+  link.dataset.tone = tones[item.priority] || tones[item.state] || "neutral";
+  link.append(heading, badgeWrap);
   li.append(link);
   return li;
 }
@@ -48,24 +61,27 @@ function activityColumn(day, peak) {
   const column = document.createElement("li");
   column.tabIndex = 0;
   const date = new Date(day.day + "T00:00:00Z");
-  const weekday = date.toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
-  const description = `${weekday} (${day.day}): ${day.reported} reported, ${day.resolved} resolved`;
+  const validDate = !Number.isNaN(date.getTime());
+  const weekday = validDate ? date.toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" }) : String(day.day || "—");
+  const reported = Number.isFinite(day.reported) ? day.reported : 0;
+  const resolved = Number.isFinite(day.resolved) ? day.resolved : 0;
+  const description = `${weekday} (${day.day || "unknown"}): ${reported} reported, ${resolved} resolved`;
   column.setAttribute("aria-label", description);
   const tooltip = document.createElement("span");
   tooltip.className = "activity-tooltip";
   tooltip.setAttribute("aria-hidden", "true");
-  tooltip.textContent = `${day.reported} rep · ${day.resolved} res`;
+  tooltip.textContent = `${reported} rep · ${resolved} res`;
   const bars = document.createElement("div");
   bars.className = "activity-bars";
   bars.setAttribute("aria-hidden", "true");
-  for (const kind of ["reported", "resolved"]) {
+  for (const [kind, value] of [["reported", reported], ["resolved", resolved]]) {
     const bar = document.createElement("span");
     bar.className = kind;
-    if (day[kind] === 0) {
+    if (value === 0) {
       bar.style.height = "2px";
       bar.dataset.zero = "true";
     } else {
-      bar.style.height = `${Math.max(4, (100 * day[kind]) / peak)}%`;
+      bar.style.height = `${Math.max(4, (100 * value) / peak)}%`;
     }
     bars.append(bar);
   }
@@ -112,14 +128,37 @@ async function loadOverview() {
     }
     preview.replaceChildren(...items);
     const days = Array.isArray(counts.activity) ? counts.activity : [];
-    const peak = Math.max(1, ...days.flatMap((day) => [day.reported, day.resolved]));
+    const peak = Math.max(1, ...days.flatMap((day) => [
+      Number.isFinite(day.reported) ? day.reported : 0,
+      Number.isFinite(day.resolved) ? day.resolved : 0,
+    ]));
     updateYAxis(peak);
     activity.replaceChildren(...days.map((day) => activityColumn(day, peak)));
-    lastChecked = new Date(counts.as_of).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
-    status.textContent = `Checked at ${lastChecked}`;
+    const checkedDate = counts.as_of ? new Date(counts.as_of) : null;
+    if (checkedDate && !Number.isNaN(checkedDate.getTime())) {
+      lastChecked = checkedDate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+      status.textContent = `Checked at ${lastChecked}`;
+    } else {
+      status.textContent = "Checked time unavailable";
+    }
   } catch (failure) {
     if (failure?.name === "AbortError") return;
-    status.textContent = lastChecked ? `Refresh unavailable. Showing data from ${lastChecked}.` : "Live dashboard data is unavailable. Try refreshing.";
+    if (failure?.auth) {
+      lastChecked = undefined;
+      for (const item of operations.querySelectorAll("[data-count]")) {
+        item.textContent = "—";
+      }
+      preview?.replaceChildren();
+      activity?.replaceChildren();
+      status.replaceChildren("Your session expired or access changed. ");
+      const signIn = document.createElement("a");
+      signIn.href = "/admin/login/";
+      signIn.className = "overview-link";
+      signIn.textContent = "Sign in again";
+      status.append(signIn);
+    } else {
+      status.textContent = lastChecked ? `Refresh unavailable. Showing data from ${lastChecked}.` : "Live dashboard data is unavailable. Try refreshing.";
+    }
   } finally {
     if (activeController === controller) {
       operations.removeAttribute("data-loading");

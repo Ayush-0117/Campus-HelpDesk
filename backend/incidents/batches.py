@@ -8,7 +8,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
-from core.errors import WorkflowConflict
+from core.errors import FrappeUnavailable, WorkflowConflict
 from core.frappe_client import FrappeClient
 from tickets.serializers import StrictSerializer, TextInput
 from .serializers import Revision
@@ -22,7 +22,7 @@ class BatchRequest(Revision):
     resolution_note = TextInput(max_length=2000, allow_blank=True, default="")
 
 
-class FailurePage(serializers.Serializer):
+class FailurePage(StrictSerializer):
     failure_start = serializers.IntegerField(min_value=0, max_value=2_147_483_647, default=0)
     failure_limit = serializers.IntegerField(min_value=1, default=50)
 
@@ -38,27 +38,32 @@ class AbortBatch(StrictSerializer):
     reason = TextInput(max_length=500)
 
 
+def preview_key(incident_id, action, revision, members):
+    return hashlib.sha256(json.dumps([incident_id, action, revision, members], sort_keys=True).encode()).hexdigest()
+
+
 @api_view(["GET", "POST"])
 @permission_classes([SupportAccess])
 def batch_command(request, incident_id, action):
     with FrappeClient() as client:
-        if request.method == "POST":
-            values = validated(BatchRequest, request.data)
-            identity, replay = operation(client, request, action, values, incident_id)
-            if replay:
-                return Response(replay, status=202)
-            if (action == "resolve") != bool(values["resolution_note"]):
-                raise ValidationError({"resolution_note": "Supply a resolution note only when resolving."})
+        if request.method == "GET":
+            result = check_result(client.batch_preview(incident_id, action))
+            try:
+                fields = {key: result[key] for key in ("revision", "eligible", "blocked", "already_resolved", "blocked_reason")}
+                key = preview_key(incident_id, action, fields["revision"], result["snapshot"])
+            except KeyError:
+                raise FrappeUnavailable() from None
+            return Response({**fields, "preview_key": key, "can_submit": fields["blocked_reason"] is None})
+
+        values = validated(BatchRequest, request.data)
+        identity, replay = operation(client, request, action, values, incident_id)
+        if replay:
+            return Response(replay, status=202)
+        if (action == "resolve") != bool(values["resolution_note"]):
+            raise ValidationError({"resolution_note": "Supply a resolution note only when resolving."})
         row = incident_for(client, incident_id)
         members = {str(t["name"]): [t["status"], t["modified"]] for t in row["members"]}
-        key = hashlib.sha256(json.dumps([incident_id, action, row["revision"], members], sort_keys=True).encode()).hexdigest()
-        source = "Open" if action == "start" else "In Progress"
-        if request.method == "GET":
-            return Response({"preview_key": key, "revision": row["revision"],
-                             "eligible": [name for name, t in members.items() if t[0] == source],
-                             "blocked": [name for name, t in members.items() if action == "resolve" and t[0] == "Open"],
-                             "already_resolved": [name for name, t in members.items() if t[0] == "Resolved"]})
-        if values["preview_key"] != key:
+        if values["preview_key"] != preview_key(incident_id, action, row["revision"], members):
             raise WorkflowConflict("REVIEW_CHANGED")
         score_time = timezone.now()
         final_scores = {str(member["name"]): evaluate({**member, "status": "Resolved"}, score_time)[1]

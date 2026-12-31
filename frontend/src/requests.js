@@ -1,37 +1,56 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, message } from "./api.js";
 
 export function useApi(path, params = "") {
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState("");
-  const [refreshing, setRefreshing] = useState(false);
+  const requestKey = `${path || ""}|${params}`;
+  const [prevPath, setPrevPath] = useState(path);
+  const [state, setState] = useState({ key: requestKey, result: null, error: "", refreshing: false });
   const [retry, setRetry] = useState(0);
-  const lastPathRef = useRef(path);
+
+  if (prevPath !== path) {
+    setPrevPath(path);
+    setState({ key: requestKey, result: null, error: "", refreshing: Boolean(path) });
+  }
+
   useEffect(() => {
     const controller = new AbortController();
-    const pathChanged = lastPathRef.current !== path;
-    lastPathRef.current = path;
-    if (pathChanged) setResult(null);
-    setError("");
     if (!path) {
-      setRefreshing(false);
       return () => controller.abort();
     }
-    setRefreshing(true);
     api.get(path, { params: new URLSearchParams(params), signal: controller.signal })
       .then(({ data }) => {
         if (!controller.signal.aborted) {
-          setResult(data);
-          setRefreshing(false);
+          setState({ key: requestKey, result: data, error: "", refreshing: false });
         }
       })
       .catch((failure) => {
         if (!controller.signal.aborted) {
-          setError(message(failure));
-          setRefreshing(false);
+          setState((current) => ({
+            key: requestKey,
+            result: current.key === requestKey ? current.result : null,
+            error: message(failure),
+            refreshing: false,
+          }));
         }
       });
     return () => controller.abort();
-  }, [path, params, retry]);
-  return { result, error, refreshing, retry: () => setRetry((count) => count + 1) };
+  }, [path, params, requestKey, retry]);
+
+  const isCurrent = state.key === requestKey;
+  return {
+    result: path && isCurrent ? state.result : null,
+    error: path && isCurrent ? state.error : "",
+    refreshing: Boolean(path) && (!isCurrent || state.refreshing),
+    retry: () => {
+      if (path) {
+        setState((current) => ({
+          key: requestKey,
+          result: current.key === requestKey ? current.result : null,
+          error: "",
+          refreshing: true,
+        }));
+      }
+      setRetry((count) => count + 1);
+    },
+  };
 }

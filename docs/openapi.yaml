@@ -661,7 +661,7 @@ paths:
     get:
       operationId: listIncidents
       tags: [Incidents]
-      summary: List incidents using SQL filtering and pagination
+      summary: List incidents filtered, sorted, and paginated by saved_priority snapshot
       parameters:
         - in: query
           name: state
@@ -713,14 +713,14 @@ paths:
             X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/IncidentDetail'}
+              schema: {$ref: '#/components/schemas/IncidentWriteResponse'}
         '200':
           description: Idempotent replay
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/IncidentDetail'}
+              schema: {$ref: '#/components/schemas/IncidentWriteResponse'}
         '400': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
@@ -769,12 +769,12 @@ paths:
             schema: {$ref: '#/components/schemas/UpdateIncident'}
       responses:
         '200':
-          description: Updated incident detail
+          description: Incident updated or refreshed
           headers:
             X-Request-ID: {$ref: '#/components/headers/RequestId'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/IncidentDetail'}
+              schema: {$ref: '#/components/schemas/IncidentWriteResponse'}
         '400': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
@@ -826,7 +826,7 @@ paths:
     get:
       operationId: previewIncidentStart
       tags: [Batches]
-      summary: Preview incident start
+      summary: Preview incident start or resume after an aborted partial start
       responses:
         '200':
           description: Member eligibility preview
@@ -880,7 +880,7 @@ paths:
     get:
       operationId: previewIncidentResolve
       tags: [Batches]
-      summary: Preview incident resolve
+      summary: Preview incident resolution, including closeout of already-resolved members
       responses:
         '200':
           description: Member eligibility preview
@@ -1169,6 +1169,37 @@ paths:
         '500': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
         '504': {$ref: '#/components/responses/Error'}
+  /support/publications/preview/:
+    post:
+      operationId: previewSupportReportPublication
+      tags: [Publications]
+      summary: Preview normalized report content and derived facts from a resolved incident
+      parameters:
+        - {$ref: '#/components/parameters/CSRF'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PublicationPreviewRequest'}
+      responses:
+        '200':
+          description: Reviewed report preview and comparison token
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PublicationPreviewResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '405': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '415': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
   /support/publications/{publication_id}/:
     parameters:
       - {$ref: '#/components/parameters/PublicationId'}
@@ -1358,12 +1389,17 @@ components:
             admin: {type: boolean}
     CategoryItem:
       type: object
-      required: [name, subcategories]
+      required: [name, key, type_id, subcategories, subtype_keys]
       properties:
         name: {$ref: '#/components/schemas/CategoryName'}
+        key: {type: string}
+        type_id: {type: string}
         subcategories:
           type: array
           items: {type: string}
+        subtype_keys:
+          type: object
+          additionalProperties: {type: string}
     AgentItem:
       type: object
       required: [id, name]
@@ -1381,7 +1417,7 @@ components:
         created_at: {type: string, format: date-time}
     TicketDetail:
       type: object
-      required: [id, title, description, category, status, requester_email, created_at, modified_at, revision]
+      required: [id, title, description, category, status, requester_email, created_at, revision]
       properties:
         id: {$ref: '#/components/schemas/RecordId'}
         title: {type: string}
@@ -1393,9 +1429,10 @@ components:
         status: {$ref: '#/components/schemas/TicketStatus'}
         requester_email: {type: string, format: email}
         follow_up_of: {type: [string, 'null']}
+        can_follow_up: {type: boolean}
         created_at: {type: string, format: date-time}
         modified_at: {type: string, format: date-time}
-        revision: {type: integer, minimum: 1}
+        revision: {type: integer, minimum: 0}
     TicketEvent:
       type: object
       required: [revision, from_status, status, occurred_at, resolution_note]
@@ -1509,11 +1546,13 @@ components:
         service_conflict: {type: boolean}
     MatchListResponse:
       type: object
-      required: [items, scoring_pending, truncated, source_evidence]
+      required: [items, version, provisional, scoring_pending, truncated, source_evidence]
       properties:
         items:
           type: array
           items: {type: object, additionalProperties: true}
+        version: {type: string}
+        provisional: {type: boolean}
         scoring_pending: {type: boolean}
         truncated: {type: boolean}
         source_evidence: {type: string}
@@ -1604,22 +1643,40 @@ components:
         state: {type: string, enum: [Open, In Progress, Resolving, Resolved]}
         revision: {type: integer, minimum: 1}
         active_batch: {type: [string, 'null']}
-        priority: {type: object, additionalProperties: true}
+        priority:
+          type: [object, 'null']
+          additionalProperties: true
+          description: Live score for active incidents, or frozen saved snapshot for Resolved incidents.
+        saved_priority:
+          type: [object, 'null']
+          additionalProperties: true
+          description: Persisted priority snapshot used for board filtering, ordering, and pagination.
+        priority_due:
+          type: boolean
+          description: True when an active unlocked incident's saved snapshot is due for refresh or differs in band from live priority.
         tickets:
           type: array
           items: {type: object, additionalProperties: true}
+    IncidentWriteResponse:
+      type: object
+      additionalProperties: false
+      required: [id, revision]
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        revision: {type: integer, minimum: 1}
     IncidentListResponse:
       type: object
-      required: [items, has_more, truncated]
+      required: [items, page, has_more, truncated]
       properties:
         items:
           type: array
           items: {$ref: '#/components/schemas/IncidentDetail'}
+        page: {type: integer, minimum: 1}
         has_more: {type: boolean}
         truncated: {type: boolean}
     BatchPreview:
       type: object
-      required: [revision, preview_key, eligible, blocked, already_resolved]
+      required: [revision, preview_key, eligible, blocked, already_resolved, can_submit, blocked_reason]
       properties:
         revision: {type: integer, minimum: 1}
         preview_key: {type: string, pattern: '^[a-f0-9]{64}$'}
@@ -1632,6 +1689,12 @@ components:
         already_resolved:
           type: array
           items: {$ref: '#/components/schemas/RecordId'}
+        can_submit:
+          type: boolean
+          description: The current incident and member snapshot permit the command. A permitted batch may contain zero ticket transitions.
+        blocked_reason:
+          type: [string, 'null']
+          enum: [INCIDENT_LOCKED, INVALID_TRANSITION, REVIEW_CHANGED, null]
     BatchCommand:
       type: object
       additionalProperties: false
@@ -1734,18 +1797,23 @@ components:
         as_of: {type: string, format: date-time}
     ReviewQueuePage:
       type: object
-      required: [items, has_more]
+      required: [items, page, has_more, truncated]
       properties:
         items:
           type: array
           items: {type: object, additionalProperties: true}
+        page: {type: integer, minimum: 1}
         has_more: {type: boolean}
+        truncated: {type: boolean}
     RefreshResponse:
       type: object
       required: [refreshed, remaining]
       properties:
         refreshed: {type: integer, minimum: 0}
         remaining: {type: integer, minimum: 0}
+        remaining_estimated:
+          type: boolean
+          description: True when deadline pressure or an upstream failure prevented a post-write due-work recount.
     PublicationReportFields:
       type: object
       additionalProperties: false
@@ -1780,6 +1848,36 @@ components:
         values: {$ref: '#/components/schemas/PublicationContent'}
         confirmed: {type: boolean}
         reason: {type: string, maxLength: 500}
+        preview_token:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+          description: Optional SHA-256 token returned by /support/publications/preview/. Omitting it is accepted only when publishing a report whose selected incident and derived facts match the saved draft or last published report.
+    PublicationReportFacts:
+      type: object
+      additionalProperties: false
+      required: [service, area, unique_reporters, restored_at]
+      properties:
+        service: {type: string}
+        area: {type: string}
+        unique_reporters: {type: integer, minimum: 0}
+        restored_at: {type: string}
+    PublicationPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [values]
+      properties:
+        publication_id: {$ref: '#/components/schemas/RecordId'}
+        expected_revision: {type: integer, minimum: 0, default: 0}
+        values: {$ref: '#/components/schemas/PublicationContent'}
+    PublicationPreviewResponse:
+      type: object
+      additionalProperties: false
+      required: [revision, preview_token, values, report_facts]
+      properties:
+        revision: {type: integer, minimum: 0}
+        preview_token: {type: string, pattern: '^[a-f0-9]{64}$'}
+        values: {$ref: '#/components/schemas/PublicationContent'}
+        report_facts: {$ref: '#/components/schemas/PublicationReportFacts'}
     PublicationItem:
       type: object
       required: [id, kind, headline, body, updated_at]
@@ -1794,6 +1892,18 @@ components:
         pinned: {type: [boolean, integer]}
         expires_at: {type: [string, 'null'], format: date-time}
         updated_at: {type: string, format: date-time}
+        report_fields:
+          type: object
+          additionalProperties: false
+          properties:
+            service: {type: string}
+            area: {type: string}
+            unique_reporters: {type: integer, minimum: 0}
+            restored_at: {type: string}
+            verified_start: {type: string}
+            root_cause: {type: string}
+            resolution_actions: {type: string}
+            preventive_steps: {type: string}
     PublicationPage:
       type: object
       required: [items, has_more]

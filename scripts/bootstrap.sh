@@ -42,15 +42,27 @@ cd frappe-bench
 test "$(git -C apps/frappe rev-parse HEAD)" = "$frappe_rev" || { echo "Review the existing Framework revision."; exit 1; }
 if [[ ! -f sites/$site/site_config.json ]]; then
     bench set-config -g db_host db
-    redis_url=$(python3 - <<'PY'
+fi
+redis_url=$(python3 - <<'PY'
 import os
 from urllib.parse import quote
 pw = os.environ.get("REDIS_PASSWORD", "")
 print(f"redis://:{quote(pw, safe='')}@redis:6379" if pw else "redis://redis:6379")
 PY
-    )
-    for key in redis_cache redis_queue redis_socketio; do bench set-config -g "$key" "$redis_url"; done
-fi
+)
+python3 - "$redis_url" <<'PY'
+import json
+import pathlib
+import subprocess
+import sys
+
+desired = sys.argv[1]
+cfg_path = pathlib.Path("sites/common_site_config.json")
+current = json.loads(cfg_path.read_text()) if cfg_path.is_file() else {}
+for key in ("redis_cache", "redis_queue", "redis_socketio"):
+    if current.get(key) != desired:
+        subprocess.run(["bench", "set-config", "-g", key, desired], check=True)
+PY
 for app in telephony helpdesk; do
     rev_var=${app}_rev
     if [[ ! -d apps/$app ]]; then

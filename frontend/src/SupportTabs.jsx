@@ -18,7 +18,7 @@ export function SupportTabs() {
     <nav aria-label="Support tools" className="support-tabs mb-5 flex flex-wrap gap-1.5 rounded-xl bg-neutral-50 p-1.5">
       {tabs.map((tab) => (
         <NavLink key={tab.to} end={tab.end} to={tab.to}
-          className="inline-flex min-h-[40px] items-center rounded-lg px-3 py-1.5 text-sm font-medium text-neutral-600 hover:bg-[#efefef] hover:text-[#171717]">
+          className="inline-flex min-h-[44px] items-center rounded-lg px-3 py-1.5 text-sm font-medium text-neutral-600 hover:bg-[#efefef] hover:text-[#171717]">
           {tab.label}
         </NavLink>
       ))}

@@ -22,12 +22,16 @@ export function message(error) {
   return error.response?.data?.error?.message ?? "The request did not complete. Try again.";
 }
 
+let lastForbiddenCheck = 0;
+
 api.interceptors.response.use((response) => response, (error) => {
   const isMe = /^\/?me\/?$/.test(error.config?.url || "");
   const status = error.response?.status;
   const code = error.response?.data?.error?.code;
   const authExpired = status === 401 || (status === 403 && ["UNAUTHENTICATED", "INACTIVE_ACCOUNT"].includes(code));
-  if (!isMe && authExpired) {
+  const adminForbidden = adminWorkspace && status === 403 && code === "FORBIDDEN" && Date.now() - lastForbiddenCheck > 10_000;
+  if (!isMe && (authExpired || adminForbidden)) {
+    if (adminForbidden) lastForbiddenCheck = Date.now();
     window.dispatchEvent(new Event("campus-session-check"));
   }
   return Promise.reject(error);

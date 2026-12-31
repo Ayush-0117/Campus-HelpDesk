@@ -11,21 +11,14 @@ const imageTypes = ["image/jpeg", "image/png", "image/webp"];
 const maxImages = 5;
 const maxImageBytes = 5 * 1024 * 1024;
 
-function ImagePreview({ file }) {
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    const preview = URL.createObjectURL(file);
-    setUrl(preview);
-    return () => URL.revokeObjectURL(preview);
-  }, [file]);
-  return url && <img src={url} alt="" className="h-14 w-14 shrink-0 rounded-lg border border-neutral-200 object-cover" />;
+function ImagePreview({ url }) {
+  return url ? <img src={url} alt="" className="h-14 w-14 shrink-0 rounded-lg border border-neutral-200 object-cover" /> : null;
 }
 
 function pendingKey(storageName, key) {
   try {
     if (key === undefined) return sessionStorage.getItem(storageName);
-    if (key) sessionStorage.setItem(storageName, key);
-    else sessionStorage.removeItem(storageName);
+    sessionStorage.setItem(storageName, key);
   } catch {
     // Some browsers disable session storage. In-page retries still work.
   }
@@ -55,23 +48,24 @@ export function NewTicket() {
   const [fields, setFields] = useState({});
   const [images, setImages] = useState([]);
   const [imageError, setImageError] = useState("");
-  const [ticketId, setTicketId] = useState("");
+  const [savedSubmission, setSavedSubmission] = useState(null);
+  const ticketId = savedSubmission?.id;
   const [recoveryError, setRecoveryError] = useState("");
   const [checking, setChecking] = useState(false);
   const errorSummary = useRef(null);
   const uploadAlert = useRef(null);
+  const previewUrlsRef = useRef(new Set());
 
   useEffect(() => {
+    const urls = previewUrlsRef.current;
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       uploadControllerRef.current?.abort();
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
     };
   }, []);
-
-  useEffect(() => {
-    setRecovery(pendingKey(storageName));
-  }, [storageName]);
 
   useEffect(() => {
     if (error) errorSummary.current?.focus();
@@ -94,11 +88,13 @@ export function NewTicket() {
   }, [dirty, ticketId, hasFailedImages]);
 
   async function checkSubmission() {
+    const key = recovery;
+    if (!key) return;
     setChecking(true);
     setRecoveryError("");
     try {
-      const { data } = await api.get("tickets/submission/", { headers: { "Idempotency-Key": recovery } });
-      if (mountedRef.current) setTicketId(data.id);
+      const { data } = await api.get("tickets/submission/", { headers: { "Idempotency-Key": key } });
+      if (mountedRef.current) setSavedSubmission({ id: data.id, key });
     } catch (failure) {
       if (!mountedRef.current) return;
       setRecoveryError(failure.response?.status === 404
@@ -109,9 +105,14 @@ export function NewTicket() {
     }
   }
 
-  function clearSubmission() {
-    pendingKey(storageName, null);
-    setRecovery(null);
+  function clearSubmission(key) {
+    if (!key) return;
+    try {
+      if (sessionStorage.getItem(storageName) === key) sessionStorage.removeItem(storageName);
+    } catch {
+      // The form can still recover in-page when storage is unavailable.
+    }
+    setRecovery((current) => current === key ? null : current);
   }
 
   function selectImages(files) {
@@ -129,7 +130,9 @@ export function NewTicket() {
         skipped.push(`${file.name} — maximum 5 images`);
       } else {
         remaining -= 1;
-        accepted.push({ file, id: newRequestId(), state: "Ready", progress: 0 });
+        const previewUrl = URL.createObjectURL(file);
+        previewUrlsRef.current.add(previewUrl);
+        accepted.push({ file, previewUrl, id: newRequestId(), state: "Ready", progress: 0 });
       }
     }
     if (accepted.length) {
@@ -145,6 +148,7 @@ export function NewTicket() {
     const controller = new AbortController();
     uploadControllerRef.current = controller;
     for (const image of images.filter((item) => item.state !== "Attached")) {
+      if (controller.signal.aborted) return false;
       const update = (changes) => {
         if (mountedRef.current) {
           setImages((current) => current.map((item) => (item.id === image.id ? { ...item, ...changes } : item)));
@@ -182,16 +186,19 @@ export function NewTicket() {
     setBusy(true);
     setError("");
     setFields({});
+    let id = ticketId;
+    let key = savedSubmission?.key;
     try {
-      let id = ticketId;
       if (!id) {
         const values = Object.fromEntries(new FormData(event.currentTarget));
         const payload = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value).trim()]));
-        if (!payload.title || !payload.description) {
-          setError("Enter both a title and description.");
+        if (!payload.title || !payload.description || !payload.category || (payload.category === "Other" && !payload.other_category)) {
+          setError("Check the required fields below.");
           setFields({
             ...(!payload.title ? { title: ["This field may not be blank."] } : {}),
             ...(!payload.description ? { description: ["This field may not be blank."] } : {}),
+            ...(!payload.category ? { category: ["Choose a category."] } : {}),
+            ...(payload.category === "Other" && !payload.other_category ? { other_category: ["Enter a name for the Other category."] } : {}),
           });
           return;
         }
@@ -200,30 +207,35 @@ export function NewTicket() {
         if (attempt.current?.signature !== signature) {
           attempt.current = { signature, key: recovery || newRequestId() };
         }
-        pendingKey(storageName, attempt.current.key);
+        key = attempt.current.key;
+        pendingKey(storageName, key);
         const { data } = await api.post("tickets/", payload, {
-          headers: { "Idempotency-Key": attempt.current.key },
+          headers: { "Idempotency-Key": key },
         });
+        if (!mountedRef.current) return;
         id = data.id;
-        if (mountedRef.current) setTicketId(id);
+        setSavedSubmission({ id, key });
       }
-      if (await uploadImages(id)) {
-        clearSubmission();
-        if (mountedRef.current) {
-          setDirty(false);
-          navigate(`/tickets/${encodeURIComponent(id)}`, { state: { created: true } });
-        }
+      if (await uploadImages(id) && mountedRef.current) {
+        clearSubmission(key);
+        setDirty(false);
+        navigate(`/tickets/${encodeURIComponent(id)}`, { state: { created: true } });
       }
     } catch (failure) {
       if (!mountedRef.current) return;
       setError(message(failure));
       setFields(failure.response?.data?.error?.fields ?? {});
       const status = failure.response?.status;
-      if ([400, 404, 413, 415].includes(status)) {
-        clearSubmission();
+      const code = failure.response?.data?.error?.code;
+      // A validation rejection on a retry cannot rule out a previous commit.
+      if (!id && key && recovery !== key && [400, 404, 413, 415].includes(status)) {
+        clearSubmission(key);
         attempt.current = null;
-      } else if (!ticketId) {
-        setRecovery(attempt.current?.key ?? recovery);
+      } else if (status === 409 && code === "IDEMPOTENCY_CONFLICT") {
+        setError('Details changed after a previous attempt. Choose "Start a separate report" above or restore the original details.');
+        setRecovery(key);
+      } else if (!id && key) {
+        setRecovery(key);
       }
     } finally {
       saving.current = false;
@@ -248,15 +260,16 @@ export function NewTicket() {
       <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" className="secondary" disabled={busy || checking} onClick={checkSubmission}>Check previous submission</button>
         <button type="button" className="secondary" disabled={busy || checking} onClick={() => {
-          clearSubmission();
+          clearSubmission(recovery);
           attempt.current = null;
           setRecoveryError("");
           setError("");
+          setFields({});
         }}>Start a separate report</button>
       </div>
       {recoveryError && <p className="mt-2 text-sm" role="status">{recoveryError}</p>}
     </div>}
-    <form className="mt-6 rounded-2xl border border-neutral-200 p-5 md:p-7" onSubmit={submit} onChange={() => setDirty(true)}>
+    <form noValidate className="mt-6 rounded-2xl border border-neutral-200 p-5 md:p-7" onSubmit={submit} onChange={() => setDirty(true)}>
       {error && <div className="feedback mb-5" role="alert" ref={errorSummary} tabIndex={-1}>
         <p>{error}</p>
         {Object.entries(fields).map(([field, issues]) => <p key={field} id={`issue-${field}`}>{field.replaceAll("_", " ")} — {[issues].flat().join(" ")}</p>)}
@@ -306,9 +319,11 @@ export function NewTicket() {
           <span id="email-help" className="mt-1 block text-xs font-normal text-neutral-600">Matches your signed-in account.</span>
         </div>
       </fieldset>
-      <fieldset
-        onDragEnter={(event) => { event.preventDefault(); setDragActive(true); }}
-        onDragOver={(event) => { event.preventDefault(); setDragActive(true); }}
+      <div
+        role="group"
+        aria-labelledby="image-attachments-heading"
+        onDragEnter={(event) => { event.preventDefault(); if (!busy) setDragActive(true); }}
+        onDragOver={(event) => { event.preventDefault(); if (!busy) setDragActive(true); }}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragActive(false); }}
         onDrop={(event) => {
           event.preventDefault();
@@ -317,11 +332,11 @@ export function NewTicket() {
         }}
         className={`mt-7 rounded-xl border p-4 ${dragActive ? "border-[#2563eb] bg-[#edf4ff]" : "border-neutral-200"}`}
       >
-        <legend className="px-2 text-lg font-semibold">Image attachments <span className="optional text-sm">(optional)</span></legend>
+        <h2 id="image-attachments-heading" className="mb-2 text-lg font-semibold">Image attachments <span className="optional text-sm">(optional)</span></h2>
         <p id="image-help" className="mb-3 text-sm text-neutral-600">
           Choose or drop up to five JPEG, PNG or WebP images, 5 MB each. Remove passwords and personal details from screenshots.
         </p>
-        <label className="secondary cursor-pointer focus-within:outline-2 focus-within:outline-offset-2">
+        <label className={`secondary ${busy || images.length >= maxImages ? "cursor-not-allowed opacity-50" : "cursor-pointer"} focus-within:outline-[3px] focus-within:outline-offset-[3px] focus-within:outline-[#2563eb]`}>
           Choose images
           <input type="file" className="sr-only" multiple accept="image/jpeg,image/png,image/webp"
             onChange={(event) => { selectImages(event.target.files); event.target.value = ""; }} disabled={busy || images.length >= maxImages} aria-describedby="image-help" />
@@ -329,7 +344,7 @@ export function NewTicket() {
         {imageError && <p className="mt-3 text-sm" role="alert">{imageError}</p>}
         {images.length > 0 && <ul className="mt-3 divide-y divide-neutral-200">
           {images.map((image) => <li key={image.id} className="flex items-center gap-3 py-3">
-            <ImagePreview file={image.file} />
+            <ImagePreview url={image.previewUrl} />
             <div className="min-w-0 grow">
               <p className="break-all text-sm font-medium">{image.file.name}</p>
               <p className="text-sm text-neutral-600" aria-live="polite">
@@ -338,18 +353,27 @@ export function NewTicket() {
             </div>
             {image.state !== "Attached" && <button type="button" className="secondary" disabled={busy}
               aria-label={`Remove ${image.file.name}`}
-              onClick={() => setImages((current) => current.filter((item) => item.id !== image.id))}>Remove</button>}
+              onClick={() => {
+                if (image.previewUrl) {
+                  URL.revokeObjectURL(image.previewUrl);
+                  previewUrlsRef.current.delete(image.previewUrl);
+                }
+                setImages((current) => current.filter((item) => item.id !== image.id));
+              }}>Remove</button>}
           </li>)}
         </ul>}
-      </fieldset>
+      </div>
       {ticketId && !busy && <p ref={uploadAlert} tabIndex={-1} className="feedback mt-4" role="status">
-        Ticket {ticketId} is saved. You can retry the remaining images or open the ticket.
+        {images.some((image) => image.state !== "Attached")
+          ? `Ticket ${ticketId} is saved. You can retry the remaining images or open the ticket.`
+          : `Ticket ${ticketId} is saved. Open the ticket to view it.`}
       </p>}
       <div className="mt-6 flex flex-wrap items-center gap-4">
         <button className="primary" type="submit" disabled={busy || checking || (!ticketId && !categories.length) || (Boolean(ticketId) && !images.some((image) => image.state !== "Attached"))}>
-          {busy ? "Submitting…" : ticketId ? "Retry images" : "Submit ticket"}
+          {busy ? (ticketId ? "Retrying…" : "Submitting…") : ticketId ? "Retry images" : "Submit ticket"}
         </button>
-        {ticketId && !busy && <Link className="underline underline-offset-4" onClick={clearSubmission} to={`/tickets/${encodeURIComponent(ticketId)}`}>Open ticket</Link>}
+        {ticketId && !busy && <Link className="inline-flex min-h-[44px] items-center underline underline-offset-4"
+          onClick={() => clearSubmission(savedSubmission.key)} to={`/tickets/${encodeURIComponent(ticketId)}`}>Open ticket</Link>}
       </div>
     </form>
   </div>;

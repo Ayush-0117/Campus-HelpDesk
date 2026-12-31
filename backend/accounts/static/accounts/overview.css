@@ -17,7 +17,7 @@
   background: var(--campus-sidebar); border: 1px solid var(--line); border-radius: 11px;
 }
 .overview-nav a {
-  display: flex; align-items: center; min-height: 40px; gap: 7px; padding: 5px 12px;
+  display: flex; align-items: center; min-height: 44px; gap: 7px; padding: 5px 12px;
   border-radius: 7px; color: var(--muted); font-weight: 500;
 }
 .overview-nav .material-symbols-outlined { font-size: 18px; }
@@ -28,11 +28,11 @@
 }
 .overview-nav [aria-current] .material-symbols-outlined { color: var(--campus-blue); }
 .overview-main { min-width: 0; }
-.overview-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
+.overview-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
 .overview-heading h1 { font-size: clamp(1.4rem, 4vw, 1.85rem); line-height: 1.15; font-weight: 700; letter-spacing: -0.025em; }
 .overview-heading button {
   display: inline-flex; align-items: center; gap: 6px;
-  min-height: 40px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px;
+  min-height: 44px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px;
   background: #fff; box-shadow: var(--card-shadow); cursor: pointer; font-weight: 600;
 }
 .overview-heading button .material-symbols-outlined { font-size: 18px; color: var(--muted); }
@@ -66,6 +66,11 @@ a.overview-card:hover .metric-hint { color: var(--ink); text-decoration: underli
 #recent-incidents > li + li { border-top: 1px solid var(--line); }
 #recent-incidents > li:not(:has(a)) { padding: 14px 16px; color: var(--muted); }
 .queue-item { grid-template-columns: minmax(0, 1fr) auto; align-items: center; border: 0; border-radius: 0; box-shadow: none; gap: 12px; }
+.queue-badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+@media (max-width: 480px) {
+  .queue-item { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .queue-badges { justify-content: flex-start; }
+}
 .queue-title { display: flex; flex-direction: column; gap: 2px; border-inline-start: 3px solid var(--tone-accent, var(--campus-border)); padding-inline-start: 10px; }
 .queue-title span:first-child { font-weight: 600; overflow-wrap: anywhere; }
 .queue-badge {
@@ -172,7 +177,8 @@ a.overview-card:hover .metric-hint { color: var(--ink); text-decoration: underli
 .chart-legend { display: flex; justify-content: center; gap: 16px; margin-top: 10px; color: var(--muted); font-size: .8125rem; }
 .chart-legend span::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 4px; }
 
-.admin-workspace-content { min-width: 0; overflow-wrap: anywhere; }
+.admin-workspace-content { min-width: 0; }
+.admin-workspace-content :is(p, dd, li > a, h1, h2) { overflow-wrap: break-word; }
 .admin-workspace-content .border,
 .admin-workspace-content .divide-y > :not(:last-child) { border-color: var(--campus-border); }
 .admin-workspace-content h1 {

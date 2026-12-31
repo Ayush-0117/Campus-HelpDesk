@@ -27,4 +27,12 @@ describe("SearchField", () => {
     rerender(<SearchField label="Search" value="new" onSearch={() => {}} />);
     expect(input.value).toBe("new");
   });
+
+  it("syncs external URL changes even while focused (Back/Forward navigation)", () => {
+    const { rerender } = render(<SearchField label="Search" value="first" onSearch={() => {}} />);
+    const input = screen.getByLabelText("Search");
+    input.focus();
+    rerender(<SearchField label="Search" value="restored" onSearch={() => {}} />);
+    expect(input.value).toBe("restored");
+  });
 });

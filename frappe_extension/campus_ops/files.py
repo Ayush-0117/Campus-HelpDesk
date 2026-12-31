@@ -64,6 +64,8 @@ def attach(ticket_id, filename, original_sha256=""):
             return {"name": row.name, "file_name": row.file_name, "file_size": row.file_size, "replayed": True}
     if len(files) >= 5:
         return {"error": "IMAGE_LIMIT"}
+    if ticket.status == "Resolved":
+        return {"error": "INVALID_STATE"}
     content_hash = get_content_hash(content)
     already_shared = bool(frappe.db.exists("File", {"content_hash": content_hash, "is_private": 1}))
     doc = frappe.get_doc(

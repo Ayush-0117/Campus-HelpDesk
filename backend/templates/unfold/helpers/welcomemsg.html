@@ -2,13 +2,13 @@
 
 <div class="flex flex-row grow font-semibold items-center min-w-0 me-3">
     {% if is_nav_sidebar_enabled and not is_popup %}
-        <span class="cursor-pointer flex flex-row items-center">
-            <span class="material-symbols-outlined rtl:-scale-x-100" x-on:click="sidebarToggle()">
+        <button type="button" class="cursor-pointer flex flex-row items-center rounded p-1 focus-visible:outline-2 focus-visible:outline-offset-2" aria-label="{% trans 'Toggle navigation sidebar' %}" x-on:click="sidebarToggle()">
+            <span class="material-symbols-outlined rtl:-scale-x-100" aria-hidden="true">
                 dock_to_right
             </span>
-        </span>
+        </button>
 
-        <span class="block bg-base-200 h-5 mx-3 w-px dark:bg-base-700"></span>
+        <span class="block bg-base-200 h-5 mx-3 w-px dark:bg-base-700" aria-hidden="true"></span>
     {% endif %}
 
     {% if not is_popup %}
@@ -16,11 +16,11 @@
     {% endif %}
 
     {% if is_react_workspace or admin_section == 'overview' %}
-        <p class="campus-admin-welcome overflow-hidden leading-5 text-important flex items-center whitespace-nowrap xl:text-base">
+        <p class="campus-admin-welcome truncate leading-5 text-important xl:text-base">
             {% header_title %}
         </p>
     {% else %}
-        <h1 class="campus-admin-welcome overflow-hidden leading-5 text-important flex items-center whitespace-nowrap xl:text-base">
+        <h1 class="campus-admin-welcome truncate leading-5 text-important xl:text-base">
             {% header_title %}
 
             {% if cl and cl.full_result_count != cl.result_count and cl.paginator|class_name != "InfinitePaginator" %}

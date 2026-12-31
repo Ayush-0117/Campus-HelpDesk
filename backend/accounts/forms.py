@@ -1,10 +1,11 @@
 from hashlib import sha256
 import logging
 
-from django.contrib.admin.forms import AdminAuthenticationForm
+from django.conf import settings
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from unfold.forms import AuthenticationForm as UnfoldAdminAuthenticationForm
 
 from core.http import client_ip
 from .permissions import uses_admin_workspace
@@ -27,6 +28,8 @@ def _throttled_clean(form, parent_clean):
         failures = int(cache.get(key) or 0)
     except Exception:
         LOGGER.warning("Login throttle cache unavailable")
+        if settings.RATE_LIMITS:
+            raise ValidationError("Sign-in is temporarily unavailable. Try again shortly.", code="unavailable") from None
         failures = 0
     if failures >= LOGIN_FAILURE_LIMIT:
         if form.request is not None:
@@ -69,6 +72,6 @@ class CampusLoginForm(AuthenticationForm):
             raise ValidationError("Use Admin login for this account.", code="admin_login_required")
 
 
-class CampusAdminLoginForm(AdminAuthenticationForm):
+class CampusAdminLoginForm(UnfoldAdminAuthenticationForm):
     def clean(self):
         return _throttled_clean(self, super().clean)

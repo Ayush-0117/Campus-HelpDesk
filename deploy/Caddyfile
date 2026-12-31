@@ -7,7 +7,7 @@ https://{$CAMPUS_STAGING_HOST}:8443 {
 	encode zstd gzip
 	header {
 		-Server
-		Strict-Transport-Security "max-age=31536000"
+		Strict-Transport-Security "max-age={$DJANGO_HSTS_SECONDS:31536000}"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "same-origin"
@@ -21,8 +21,25 @@ https://{$CAMPUS_STAGING_HOST}:8443 {
 	request_body @uploads {
 		max_size 5308416
 	}
-	@non_uploads not path_regexp ^/(?:admin/)?api/tickets/[^/]+/files/$
-	request_body @non_uploads {
+	@admin_forms {
+		path /admin /admin/*
+		not path /admin/api/*
+	}
+	request_body @admin_forms {
+		max_size 1048576
+	}
+	@api_non_uploads {
+		path_regexp ^/(?:admin/)?api/
+		not path_regexp ^/(?:admin/)?api/tickets/[^/]+/files/$
+	}
+	request_body @api_non_uploads {
+		max_size 131072
+	}
+	@other_non_uploads {
+		not path /admin /admin/*
+		not path_regexp ^/(?:admin/)?api/
+	}
+	request_body @other_non_uploads {
 		max_size 131072
 	}
 	@hashed path /static/campus/assets/*

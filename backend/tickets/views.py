@@ -197,14 +197,16 @@ def scoped_ticket(client, user, ticket_id, fields, *, known_status=True):
 @api_view(["GET"])
 def detail(request, ticket_id):
     with FrappeClient() as client:
-        row = scoped_ticket(client, request.user, ticket_id, DETAIL_FIELDS + [FOLLOW_UP, OTHER_CATEGORY, REVISION, "modified"],
+        row = scoped_ticket(client, request.user, ticket_id, DETAIL_FIELDS + [OWNER, FOLLOW_UP, OTHER_CATEGORY, REVISION, "modified"],
                             known_status=False)
     text = TicketText()
     text.feed(row.get("description") or "")
     text.close()
+    is_owner = row.get(OWNER) == str(request.user.uuid)
     return Response({
         **summary(row), "description": "".join(text.parts).strip(),
         "follow_up_of": str(row[FOLLOW_UP]) if row.get(FOLLOW_UP) else None,
+        "can_follow_up": bool(is_owner and row.get("status") == "Resolved"),
         "requester_email": row.get("raised_by"), "subcategory": row.get(SUBCATEGORY) or "",
         "location": unescape(row.get(LOCATION) or ""), "revision": row.get(REVISION) or 0,
         "other_category": unescape(row.get(OTHER_CATEGORY) or ""),

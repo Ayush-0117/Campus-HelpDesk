@@ -94,6 +94,50 @@ class OpenApiParity(unittest.TestCase):
             spec_methods = {m.lower() for m in spec_paths[path] if m.lower() in ("get", "post", "put", "patch", "delete")}
             self.assertEqual(methods, spec_methods, f"Method mismatch on {path}: django={methods} spec={spec_methods}")
 
+    def test_response_schema_parity(self):
+        schemas = self.spec["components"]["schemas"]
+        self.assertNotIn("modified_at", schemas["TicketDetail"]["required"])
+        self.assertEqual(schemas["TicketDetail"]["properties"]["revision"]["minimum"], 0)
+        self.assertIn("can_follow_up", schemas["TicketDetail"]["properties"])
+        self.assertTrue({"key", "type_id", "subtype_keys"} <= set(schemas["CategoryItem"]["properties"]))
+        self.assertIn("page", schemas["IncidentListResponse"]["properties"])
+        self.assertEqual(
+            set(schemas["IncidentWriteResponse"]["required"]),
+            {"id", "revision"},
+        )
+        self.assertEqual(
+            self.spec["paths"]["/incidents/"]["post"]["responses"]["201"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/IncidentWriteResponse",
+        )
+        self.assertEqual(
+            self.spec["paths"]["/incidents/"]["post"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/IncidentWriteResponse",
+        )
+        self.assertEqual(
+            self.spec["paths"]["/incidents/{incident_id}/"]["patch"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/IncidentWriteResponse",
+        )
+        self.assertTrue({"saved_priority", "priority_due"} <= set(schemas["IncidentDetail"]["properties"]))
+        self.assertIn("remaining_estimated", schemas["RefreshResponse"]["properties"])
+        self.assertTrue({"can_submit", "blocked_reason"} <= set(schemas["BatchPreview"]["required"]))
+        self.assertEqual(schemas["BatchPreview"]["properties"]["can_submit"]["type"], "boolean")
+        self.assertTrue({"page", "truncated"} <= set(schemas["ReviewQueuePage"]["properties"]))
+        self.assertTrue({"version", "provisional"} <= set(schemas["MatchListResponse"]["properties"]))
+        self.assertTrue(
+            {"service", "area", "unique_reporters", "restored_at", "verified_start", "root_cause",
+             "resolution_actions", "preventive_steps"}
+            <= set(schemas["PublicationItem"]["properties"]["report_fields"]["properties"])
+        )
+        self.assertIn("preview_token", schemas["PublicationChange"]["properties"])
+        self.assertTrue(
+            {"revision", "preview_token", "values", "report_facts"}
+            <= set(schemas["PublicationPreviewResponse"]["required"])
+        )
+        self.assertTrue(
+            {"service", "area", "unique_reporters", "restored_at"}
+            <= set(schemas["PublicationReportFacts"]["required"])
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

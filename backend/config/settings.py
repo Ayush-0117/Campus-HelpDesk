@@ -1,8 +1,10 @@
 from django.templatetags.static import static
 
 from ipaddress import IPv4Address, IPv4Network, ip_address, ip_network
+import logging
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 BASE_DIR = Path(__file__).resolve().parents[1]
@@ -126,12 +128,51 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "core.errors.api_error",
 }
 
+def resolve_frappe_credentials(credential_file, environ=os.environ, fallback=file_values):
+    # When a runtime credential file is explicitly configured (e.g. local start_app.sh or Compose),
+    # do not silently fall back to FRAPPE_API_KEY/SECRET from the repository .env file.
+    if credential_file:
+        return environ.get("FRAPPE_API_KEY", ""), environ.get("FRAPPE_API_SECRET", "")
+    key = environ.get("FRAPPE_API_KEY")
+    secret = environ.get("FRAPPE_API_SECRET")
+    return (
+        key if key else (fallback.get("FRAPPE_API_KEY") or ""),
+        secret if secret else (fallback.get("FRAPPE_API_SECRET") or ""),
+    )
+
+
 FRAPPE_BASE_URL = config("FRAPPE_BASE_URL", "http://127.0.0.1:8082")
 FRAPPE_SITE_NAME = config("FRAPPE_SITE_NAME", "campus.localhost")
-FRAPPE_TIME_ZONE = config("FRAPPE_TIME_ZONE", "UTC")
-FRAPPE_API_KEY = config("FRAPPE_API_KEY")
-FRAPPE_API_SECRET = config("FRAPPE_API_SECRET")
 FRAPPE_CREDENTIAL_FILE = config("FRAPPE_CREDENTIAL_FILE")
+FRAPPE_API_KEY, FRAPPE_API_SECRET = resolve_frappe_credentials(FRAPPE_CREDENTIAL_FILE)
+
+
+def resolve_frappe_time_zone(explicit, credential_file):
+    if explicit:
+        return explicit
+    if credential_file:
+        tz_file = Path(credential_file).resolve().parent / "timezone"
+        if not tz_file.is_symlink() and tz_file.is_file():
+            try:
+                candidate = tz_file.read_text(encoding="utf-8").strip()
+            except OSError:
+                candidate = ""
+            if candidate:
+                try:
+                    ZoneInfo(candidate)
+                    return candidate
+                except ZoneInfoNotFoundError:
+                    logging.getLogger("config.settings").warning(
+                        "Ignoring invalid timezone file beside FRAPPE_CREDENTIAL_FILE; defaulting to UTC."
+                    )
+        else:
+            logging.getLogger("config.settings").warning(
+                "FRAPPE_TIME_ZONE is unset and no sibling timezone file was found; defaulting to UTC."
+            )
+    return "UTC"
+
+
+FRAPPE_TIME_ZONE = resolve_frappe_time_zone(config("FRAPPE_TIME_ZONE"), FRAPPE_CREDENTIAL_FILE)
 
 UNFOLD = {
     "SITE_TITLE": "Campus Helpdesk",

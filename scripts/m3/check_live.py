@@ -109,9 +109,14 @@ assert details["priority"]["effective_band"] == details["priority"]["critical_fl
 assert {item["id"] for item in details["tickets"]} == {a, b}
 assert any(row["id"] == incident_id for row in send(support, "GET", "incidents/?priority=Urgent")["items"])
 board = send(support, "GET", "incidents/")["items"]
-bands = {"Low": 0, "Medium": 1, "High": 2, "Urgent": 3}
-order = [(bands[row["priority"]["effective_band"]], row["priority"]["score"]) for row in board]
+bands = {None: -1, "Low": 0, "Medium": 1, "High": 2, "Urgent": 3}
+order = []
+for row in board:
+    saved = row["saved_priority"] or {}
+    score = saved.get("score")
+    order.append((bands[saved.get("effective_band")], score if score is not None else -1))
 assert order == sorted(order, reverse=True)
+assert send(support, "GET", path)["priority"]["effective_band"] == "Urgent"
 similar = send(support, "GET", f"tickets/{c}/matches/?q={marker}")
 assert sum(row["kind"] == "incident" and row["id"] == incident_id for row in similar["items"]) == 1
 assert not ({a, b} & {row["id"] for row in similar["items"] if row["kind"] == "ticket"})

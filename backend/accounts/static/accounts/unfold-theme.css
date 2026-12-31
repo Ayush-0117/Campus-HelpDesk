@@ -14,7 +14,7 @@
 body { background: var(--campus-bg); color: var(--campus-ink); font-family: "Inter", system-ui, sans-serif; }
 :focus-visible { outline: 3px solid var(--campus-blue); outline-offset: 3px; }
 .admin-role { color: var(--tone-text); background: var(--tone-bg); border-radius: 100px; padding: 2px 8px; }
-#id_is_active:not(:checked) { outline: 1px solid var(--campus-red); outline-offset: 2px; }
+#id_is_active:not(:checked):not(:focus-visible) { outline: 1px solid var(--campus-red); outline-offset: 2px; }
 .skip-link {
   position: fixed; top: 0.5rem; left: 0.5rem; z-index: 1000;
   width: 1px; height: 1px; padding: 0; overflow: hidden;

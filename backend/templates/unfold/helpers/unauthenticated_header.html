@@ -1,0 +1,7 @@
+{% load i18n %}
+
+<nav aria-label="{% translate 'Back' %}" class="absolute flex flex-row items-center justify-between left-0 m-4 right-0 top-0">
+    <a href="{% url 'login' %}" class="flex font-medium gap-2 group items-center min-h-[44px] text-sm text-primary-600 dark:text-primary-500">
+        <span class="material-symbols-outlined left-0 relative text-sm transition-all group-hover:-left-1" aria-hidden="true">arrow_back</span> {% trans 'Return to sign in' %}
+    </a>
+</nav>

@@ -5,6 +5,7 @@ umask 077
 project=$(cd "$(dirname "$0")/../.." && pwd)
 runtime=$(cd ../.. && pwd)
 export DB_HOST=127.0.0.1 DB_PORT=13306
+# Keep keys blank in env so child processes never inherit secrets; settings.py reads FRAPPE_CREDENTIAL_FILE instead of .env.
 export FRAPPE_API_KEY= FRAPPE_API_SECRET=
 export FRAPPE_BASE_URL=http://127.0.0.1:8082 FRAPPE_SITE_NAME=campus.localhost
 export CAMPUS_BIND_IP=${CAMPUS_BIND_IP:-127.0.0.1}
@@ -13,10 +14,11 @@ export FRAPPE_CREDENTIAL_FILE="$PWD/campus.localhost/private/m0.env"
 export FRAPPE_TIME_ZONE
 FRAPPE_TIME_ZONE=$(python - <<'PY'
 import frappe
+from frappe.utils import get_system_timezone
 frappe.init(site="campus.localhost")
 frappe.connect()
 try:
-    print(frappe.db.get_single_value("System Settings", "time_zone") or "UTC")
+    print(frappe.db.get_single_value("System Settings", "time_zone") or get_system_timezone() or "UTC")
 finally:
     frappe.destroy()
 PY

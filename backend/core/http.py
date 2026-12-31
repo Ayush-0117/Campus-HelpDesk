@@ -8,10 +8,11 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.core.cache import cache
+from django.core.exceptions import RequestDataTooBig
 from django.shortcuts import render
 from django.utils.cache import add_never_cache_headers
 
-from .errors import error_response
+from .errors import RequestTooLarge, error_response
 
 LOGGER = logging.getLogger(__name__)
 UPSTREAM_DEADLINE = ContextVar("upstream_deadline", default=None)
@@ -19,12 +20,8 @@ API_PREFIXES = ("/api/", "/admin/api/")
 AUTH_FORMS = {"/accounts/login/", "/accounts/signup/", "/admin/login/"}
 IMAGE_REQUEST_LIMIT = 5 * 1024 * 1024 + 64 * 1024
 JSON_REQUEST_LIMIT = 128 * 1024
-IMAGE_PATH = re.compile(r"/tickets/[^/]+/files/(?:[^/]+/)?$")
-IMAGE_UPLOAD_PATH = re.compile(r"/tickets/[^/]+/files/$")
-
-
-class RequestTooLarge(Exception):
-    pass
+IMAGE_PATH = re.compile(r"^(?:/admin)?/api/tickets/[^/]+/files/(?:[^/]+/)?$")
+IMAGE_UPLOAD_PATH = re.compile(r"^(?:/admin)?/api/tickets/[^/]+/files/$")
 
 
 class _BoundedStream:
@@ -41,23 +38,29 @@ class _BoundedStream:
             raise RequestTooLarge()
         return data
 
+    def _remaining(self):
+        remaining = self._limit - self._read + 1
+        if remaining <= 0:
+            raise RequestTooLarge()
+        return remaining
+
     def read(self, size=-1):
         if size is None or size < 0:
             chunks = []
             while True:
-                remaining = self._limit - self._read + 1
-                chunk = self._stream.read(min(65536, remaining))
+                chunk = self._stream.read(min(65536, self._remaining()))
                 if not chunk:
                     break
                 chunks.append(self._count(chunk))
             return b"".join(chunks)
-        return self._count(self._stream.read(size))
+        return self._count(self._stream.read(min(size, self._remaining())))
 
     def readline(self, size=-1):
+        remaining = self._remaining()
         if size is None or size < 0:
-            line = self._stream.readline(self._limit - self._read + 1)
+            line = self._stream.readline(remaining)
         else:
-            line = self._stream.readline(size)
+            line = self._stream.readline(min(size, remaining))
         return self._count(line)
 
     def readlines(self, hint=-1):
@@ -77,6 +80,11 @@ class _BoundedStream:
         if not line:
             raise StopIteration
         return line
+
+    def close(self):
+        close = getattr(self._stream, "close", None)
+        if callable(close):
+            close()
 
 
 def client_ip(request):
@@ -154,6 +162,7 @@ class RequestLimits:
         path = request.path_info
         is_api = path.startswith(API_PREFIXES)
         image_upload = bool(IMAGE_UPLOAD_PATH.search(path))
+        bounded = None
         if is_api and request.method in ("POST", "PUT", "PATCH"):
             length = request.META.get("CONTENT_LENGTH", "")
             chunked = "chunked" in request.META.get("HTTP_TRANSFER_ENCODING", "").lower()
@@ -163,7 +172,12 @@ class RequestLimits:
                     return _too_large(request, image_upload)
             else:
                 if not hasattr(request, "_body"):
-                    stream = getattr(request, "_stream", None) or request.META.get("wsgi.input")
+                    # Under Gunicorn (wsgi.input_terminated=True) Django still wraps absent CONTENT_LENGTH
+                    # in LimitedStream(..., 0), so read wsgi.input directly through _BoundedStream.
+                    if chunked and request.META.get("wsgi.input_terminated") and request.META.get("wsgi.input") is not None:
+                        stream = request.META["wsgi.input"]
+                    else:
+                        stream = getattr(request, "_stream", None) or request.META.get("wsgi.input")
                     if stream is not None:
                         bounded = _BoundedStream(stream, limit)
                         request._stream = bounded
@@ -196,6 +210,23 @@ class RequestLimits:
                             render(request, "errors/429.html", {"request_id": getattr(request, "request_id", None)}, status=429))
                 response["Retry-After"] = str(ceil(60 - elapsed))
                 return response
+        if bounded is not None:
+            if not image_upload:
+                try:
+                    request._body = request.body
+                    request.META["CONTENT_LENGTH"] = str(len(request._body))
+                except (RequestTooLarge, RequestDataTooBig):
+                    return _too_large(request, False)
+            elif getattr(getattr(request, "user", None), "is_authenticated", False):
+                # Pre-read bounded multipart envelope only for authenticated callers so
+                # anonymous floods fail fast at auth without buffering 5 MB, chunked uploads
+                # without Content-Length parse accurately, RequestTooLarge becomes 413 instead
+                # of 500, and DATA_UPLOAD_MAX_MEMORY_SIZE (256 KB) does not reject <=5 MB images.
+                try:
+                    request._body = bounded.read()
+                    request.META["CONTENT_LENGTH"] = str(len(request._body))
+                except (RequestTooLarge, RequestDataTooBig):
+                    return _too_large(request, True)
         try:
             response = self.get_response(request)
         except RequestTooLarge:
@@ -204,3 +235,8 @@ class RequestLimits:
             response.status_code = 429
             response["Retry-After"] = "900"
         return response
+
+    def process_exception(self, request, exception):
+        if isinstance(exception, RequestTooLarge) and request.path_info.startswith(API_PREFIXES):
+            return _too_large(request, bool(IMAGE_UPLOAD_PATH.search(request.path_info)))
+        return None

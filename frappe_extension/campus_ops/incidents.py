@@ -30,6 +30,26 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False)
 
 
+def load_json_dict(raw):
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def parse_aware_iso(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
 def get_incident(incident_id, *, for_update=False):
     if not isinstance(incident_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,140}", incident_id):
         frappe.throw("Invalid Campus incident identifier.", frappe.DoesNotExistError)
@@ -84,10 +104,12 @@ def incident_index(start: int = 0, limit: int = 50, active: int = 0, state: str 
     if category:
         clauses.append("category = %(category)s")
         params["category"] = category
+    from .dashboard import utc_iso_sql
+    detected_utc = f"COALESCE({utc_iso_sql('detected_at')}, '9999-12-31 23:59:59')"
     ordering = (
         "creation desc, name desc" if active else
         "FIELD(JSON_VALUE(priority_snapshot,'$.effective_band'),'Low','Medium','High','Urgent') DESC, "
-        "CAST(JSON_VALUE(priority_snapshot,'$.score') AS DOUBLE) DESC, detected_at ASC, name ASC"
+        f"CAST(JSON_VALUE(priority_snapshot,'$.score') AS DOUBLE) DESC, {detected_utc} ASC, name ASC"
     )
     select_fields = ", ".join(["name", *INCIDENT_FIELDS])
     rows = frappe.db.sql(
@@ -185,8 +207,9 @@ def update_incident(data, actor, action):
         return {"error": "INCIDENT_LOCKED"}, {}
 
     members = read_members(incident.name, for_update=True)
+    prior_snapshot = load_json_dict(incident.priority_snapshot)
     updates = {"revision": incident.revision + 1, "priority_snapshot": encode(data["priority"])}
-    details = {"before_priority": json.loads(incident.priority_snapshot)["effective_band"],
+    details = {"before_priority": prior_snapshot.get("effective_band"),
                "after_priority": data["priority"]["effective_band"]}
     if action in ("link", "unlink"):
         linking = action == "link"
@@ -215,6 +238,11 @@ def update_incident(data, actor, action):
         if not check_reporters(data["reporters"], data["priority"], members):
             return {"error": "REVIEW_CHANGED"}, {}
         changes = data["changes"]
+        if action == "refresh":
+            prior_as_of = parse_aware_iso(prior_snapshot.get("as_of"))
+            new_as_of = parse_aware_iso(data["priority"].get("as_of"))
+            if prior_as_of and new_as_of and new_as_of < prior_as_of:
+                return {"error": "STALE_REVISION"}, {}
         changed = False
         for field in ("severity", "urgency", "service"):
             if field in changes and changes[field] != incident.get(field):
@@ -223,9 +251,10 @@ def update_incident(data, actor, action):
                 changed = True
         if "assignee_uuid" in changes and changes["assignee_uuid"] != incident.assignee_uuid:
             updates.update(assignee_uuid=uuid_text(changes["assignee_uuid"]), assigned_by=actor, assigned_at=data["now"])
-            details["reason"] = changes["reason"]
             details["assignment"] = {"from": incident.assignee_uuid, "to": updates["assignee_uuid"]}
             changed = True
+        if changes.get("reason"):
+            details["reason"] = changes["reason"]
         if incident.override_data:
             old_override = json.loads(incident.override_data)
             if old_override and datetime.fromisoformat(old_override["expires_at"]) <= datetime.fromisoformat(data["now"]):
@@ -240,7 +269,6 @@ def update_incident(data, actor, action):
                 updates["override_data"] = None if changes["override"] is None else encode(changes["override"])
                 changed = True
         if not changed:
-            prior_snapshot = json.loads(incident.priority_snapshot or "{}")
             fields = ("effective_band", "override", "age_floor", "critical_floor", "reporter_count")
             same_state = (
                 {k: prior_snapshot.get(k) for k in fields}
@@ -267,14 +295,29 @@ def reject_candidate(data, actor):
     return {"decision": "reject"}, {"source_ticket": review["source_ticket"], "candidate": review["candidate_id"]}
 
 
+def _lock_ticket_and_incident(ticket_id):
+    # Match tickets.py lock order (Incident -> Ticket) to avoid deadlocks with batches.begin().
+    linked = frappe.db.get_value(TICKET, ticket_id, LINK)
+    parent = (
+        frappe.db.get_value(INCIDENT, linked, ["state", "active_batch"], as_dict=True, for_update=True)
+        if linked else None
+    )
+    ticket = load_ticket(ticket_id, for_update=True)
+    if (linked or None) != (ticket.get(LINK) or None):
+        return None, "INCIDENT_LOCKED"
+    if parent and (parent.state in ("Resolving", "Resolved") or parent.active_batch):
+        return None, "INCIDENT_LOCKED"
+    return ticket, None
+
+
 def classify_ticket(data, actor):
-    ticket = load_ticket(data["ticket_id"], for_update=True)
+    ticket, lock_error = _lock_ticket_and_incident(data["ticket_id"])
+    if lock_error:
+        return {"error": lock_error}, {}
+    if ticket.status == "Resolved":
+        return {"error": "INVALID_TRANSITION"}, {}
     if ticket.custom_campus_revision != data["expected_revision"] or str(ticket.modified) != data["modified"]:
         return {"error": "STALE_REVISION"}, {}
-    if ticket.get(LINK):
-        parent = frappe.db.get_value(INCIDENT, ticket.get(LINK), ["state", "active_batch"], as_dict=True)
-        if parent and (parent.state in ("Resolving", "Resolved") or parent.active_batch):
-            return {"error": "INCIDENT_LOCKED"}, {}
     updates = data["updates"]
     before = {field: ticket.get(field) for field in updates}
     frappe.db.set_value(TICKET, ticket.name, {**updates, "custom_campus_review_state": "Pending", "custom_campus_priority": encode(data["priority"])})
@@ -323,24 +366,30 @@ def incident_command(actor_uuid, operation_id, digest, action, data):
         result, details = abort_batch(data)
         details["operation_id"] = operation
     elif action == "ticket_priority":
-        ticket = load_ticket(data["ticket_id"], for_update=True)
-        if ticket.status == "Resolved":
+        ticket, lock_error = _lock_ticket_and_incident(data["ticket_id"])
+        if lock_error:
+            result, details = {"error": lock_error}, {}
+        elif ticket.status == "Resolved":
             result, details = {"error": "INVALID_TRANSITION"}, {}
         elif ticket.custom_campus_revision != data["expected_revision"] or str(ticket.modified) != data["modified"]:
             result, details = {"error": "STALE_REVISION"}, {}
-        elif ticket.get(LINK) and frappe.db.get_value(INCIDENT, ticket.get(LINK), "active_batch"):
-            result, details = {"error": "INCIDENT_LOCKED"}, {}
         else:
-            previous = json.loads(ticket.custom_campus_triage or "{}")
-            frappe.db.set_value(TICKET, ticket.name, {"custom_campus_review_state": data.get("review_state", ticket.custom_campus_review_state),
-                                                     "custom_campus_triage": encode(data["triage"]),
-                                                     "custom_campus_priority": encode(data["priority"])},
-                                update_modified=previous != data["triage"])
-            result = {"id": ticket.name, "priority": data["priority"]}
-            details = {"ticket": ticket.name, "before": previous, "after": data["triage"], "reason": data["reason"]}
-            old_override = previous.get("override")
-            if old_override and datetime.fromisoformat(old_override["expires_at"]) <= datetime.fromisoformat(data["priority"]["as_of"]):
-                details["expired_override"] = old_override
+            prior_priority = load_json_dict(ticket.custom_campus_priority)
+            prior_as_of = parse_aware_iso(prior_priority.get("as_of"))
+            new_as_of = parse_aware_iso(data["priority"].get("as_of"))
+            if prior_as_of and new_as_of and new_as_of < prior_as_of:
+                result, details = {"error": "STALE_REVISION"}, {}
+            else:
+                previous = json.loads(ticket.custom_campus_triage or "{}")
+                frappe.db.set_value(TICKET, ticket.name, {"custom_campus_review_state": data.get("review_state", ticket.custom_campus_review_state),
+                                                         "custom_campus_triage": encode(data["triage"]),
+                                                         "custom_campus_priority": encode(data["priority"])},
+                                    update_modified=previous != data["triage"])
+                result = {"id": ticket.name, "priority": data["priority"]}
+                details = {"ticket": ticket.name, "before": previous, "after": data["triage"], "reason": data["reason"]}
+                old_override = previous.get("override")
+                if old_override and datetime.fromisoformat(old_override["expires_at"]) <= datetime.fromisoformat(data["priority"]["as_of"]):
+                    details["expired_override"] = old_override
     elif action == "classify":
         result, details = classify_ticket(data, actor)
     else:

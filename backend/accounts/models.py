@@ -63,7 +63,7 @@ class CampusEnrollment(models.Model):
 
     class Meta:
         verbose_name = "campus roster entry"
-        verbose_name_plural = "campus roster"
+        verbose_name_plural = "campus roster entries"
         constraints = [
             models.UniqueConstraint(fields=("campus_id",), name="unique_campus_id"),
             models.CheckConstraint(condition=models.Q(role__in=("Student", "Staff")), name="campus_enrollment_role"),

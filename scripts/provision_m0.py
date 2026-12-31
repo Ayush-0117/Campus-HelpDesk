@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 import frappe
 from frappe.core.doctype.user.user import generate_keys
 from frappe.installer import update_site_config
+from frappe.utils import get_system_timezone
 
 USER = os.environ.get("CAMPUS_API_USER", "campus-api@example.com").strip() or "campus-api@example.com"
 SITE = "campus.localhost"
@@ -34,7 +35,7 @@ def export_for_django(directory, credentials):
         save_private(target, credentials)
     elif existing != credentials:
         raise ValueError("Django integration credentials differ from the site's Agent. Review them before replacing.")
-    timezone = frappe.db.get_single_value("System Settings", "time_zone") or "UTC"
+    timezone = frappe.db.get_single_value("System Settings", "time_zone") or get_system_timezone() or "UTC"
     with NamedTemporaryFile("w", dir=directory, delete=False) as out:
         out.write(timezone + "\n")
     os.replace(out.name, directory / "timezone")

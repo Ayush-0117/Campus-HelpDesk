@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { useAccount } from "./auth.js";
-import { api } from "./api.js";
+import { adminWorkspace, api } from "./api.js";
 import { Badge } from "./Badge.jsx";
 import { formatLocalDate } from "./dates.js";
 import { Triage } from "./Triage.jsx";
@@ -15,8 +15,8 @@ function EvidenceTile({ url, name }) {
     <a href={url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-neutral-200 hover:bg-neutral-50">
       {broken
         ? <div className="flex aspect-square w-full items-center justify-center bg-neutral-50 p-3 text-center text-sm text-neutral-600">Preview unavailable</div>
-        : <img src={url} alt={name} className="aspect-square w-full object-contain" onError={() => setBroken(true)} />}
-      <span className="block px-3 py-2 text-sm underline underline-offset-4">Open {name.toLowerCase()}</span>
+        : <img src={url} alt={name} className="aspect-square w-full border-b border-neutral-200 bg-neutral-50 object-contain" onError={() => setBroken(true)} />}
+      <span className="block px-3 py-2 text-sm underline underline-offset-4">Open {name.toLowerCase()}<span className="sr-only"> (opens in a new tab)</span></span>
     </a>
   );
 }
@@ -32,12 +32,20 @@ export function TicketDetail() {
   const latest = history.result?.items.at(-1);
   const staleView = history.result?.consistent && ticket
     && (latest?.revision !== ticket.revision || latest?.status !== ticket.status);
-  const back = state?.back || (state?.filters ? `/tickets?${state.filters}` : "/tickets");
-  const backLabel = state?.back?.startsWith("/support/tickets")
-    ? "Back to support tickets"
-    : state?.back?.startsWith("/support")
-      ? "Back to dashboard"
-      : "Back to tickets";
+  const rawBack = typeof state?.back === "string" && /^\/(?![/\\])/.test(state.back)
+    ? state.back
+    : "";
+  const defaultBack = adminWorkspace ? "/support/tickets" : (state?.filters ? `/tickets?${state.filters}` : "/tickets");
+  const back = rawBack || defaultBack;
+  const backLabel = back.startsWith("/support/incidents")
+    ? "Back to incident"
+    : back.startsWith("/support/review")
+      ? "Back to duplicate review"
+      : back.startsWith("/support/tickets")
+        ? "Back to support tickets"
+        : back.startsWith("/support")
+          ? "Back to dashboard"
+          : "Back to tickets";
 
   function refresh() {
     request.retry();
@@ -49,7 +57,7 @@ export function TicketDetail() {
     {state?.created && <p className="feedback mb-5" data-tone="progress" role="status"><span aria-hidden="true" className="campus-check">✓</span>Ticket submitted.</p>}
     {!ticket ? <>
       <h1 className="break-words">Ticket details</h1>
-      <RequestState {...request} />
+      <RequestState {...request} loading="Loading ticket details…" />
     </> : <>
       <h1 className="break-words">{ticket.title}</h1>
       {request.error && <RequestState {...request} />}
@@ -60,13 +68,13 @@ export function TicketDetail() {
       </div>
       <dl className="mt-6 grid gap-4 rounded-xl border border-neutral-200 p-5 sm:grid-cols-2">
         <div><dt>Category</dt><dd>{ticket.category}</dd></div>
-        {ticket.other_category && <div><dt>Other category</dt><dd className="break-words">{ticket.other_category}</dd></div>}
-        <div><dt>Requester email</dt><dd className="break-all">{ticket.requester_email}</dd></div>
         {ticket.subcategory && <div><dt>Subtype</dt><dd>{ticket.subcategory}</dd></div>}
-        {ticket.location && <div><dt>Location</dt><dd className="break-words">{ticket.location}</dd></div>}
+        {ticket.other_category && <div><dt>Other category</dt><dd className="break-words">{ticket.other_category}</dd></div>}
+        <div className="sm:col-span-2"><dt>Requester email</dt><dd className="break-all">{ticket.requester_email}</dd></div>
+        {ticket.location && <div className="sm:col-span-2"><dt>Location</dt><dd className="break-words">{ticket.location}</dd></div>}
       </dl>
       {ticket.follow_up_of && <p className="mt-3 text-sm">Follow-up to ticket {ticket.follow_up_of}</p>}
-      {ticket.status === "Resolved" && <Link className="secondary mt-4" to={`/tickets/new?follow_up_of=${encodeURIComponent(id)}`}>Create follow-up</Link>}
+      {Boolean(ticket.can_follow_up) && <Link className="secondary mt-4" to={`/tickets/new?follow_up_of=${encodeURIComponent(id)}`}>Create follow-up</Link>}
       <h2 className="mt-7 text-lg font-semibold">Description</h2>
       <p className="mt-2 whitespace-pre-wrap break-words">{ticket.description}</p>
       {user.capabilities.read_all_tickets && ["Open", "In Progress"].includes(ticket.status)
@@ -78,16 +86,16 @@ export function TicketDetail() {
         <p>The ticket changed while this page was loading.</p>
         <button className="secondary mt-3" type="button" onClick={refresh}>Refresh ticket</button>
       </div>}
-      {user.capabilities.read_all_tickets && history.result && !staleView && <StatusAction key={`${id}-${ticket.revision}`}
+      {user.capabilities.read_all_tickets && history.result && !history.error && !staleView && <StatusAction key={`${id}-${ticket.revision}`}
         ticket={ticket} consistent={history.result.consistent} refresh={refresh} />}
-      {user.capabilities.read_all_tickets && <Triage key={id + ticket.revision} ticket={ticket} />}
+      {user.capabilities.read_all_tickets && history.result?.consistent && !history.error && !staleView && <Triage key={`${id}:${ticket.revision}`} ticket={ticket} />}
       <h2 className="mt-7 text-lg font-semibold">History</h2>
       {history.result ? <>
         {history.error && <RequestState {...history} />}
         <TicketHistory history={history.result} />
-      </> : <RequestState {...history} />}
+      </> : <RequestState {...history} loading="Loading history…" />}
       <h2 className="mt-7 text-lg font-semibold">Images</h2>
-      {!evidence.result ? <RequestState {...evidence} /> : <>
+      {!evidence.result ? <RequestState {...evidence} loading="Loading images…" /> : <>
         {evidence.error && <RequestState {...evidence} />}
         {evidence.result.length === 0
         ? <p className="mt-2 text-sm text-neutral-600">No images attached.</p>

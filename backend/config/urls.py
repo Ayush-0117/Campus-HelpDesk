@@ -19,7 +19,7 @@ from incidents.dashboard import dashboard
 from incidents.batches import batch_command, batch_recovery, batch_status
 from incidents.ticket_priority import ticket_priority
 from incidents.views import agents, classification, incident_detail, incidents, matches, members, review_queue
-from publications.views import publications
+from publications.views import preview_publication, publications
 from tickets.views import categories, detail, submissions, tickets
 from tickets.evidence import ticket_files, ticket_image
 from tickets.workflow import change_status, history
@@ -75,6 +75,7 @@ api_patterns = [
     path("publications/", publications),
     path("publications/<str:publication_id>/", publications),
     path("support/publications/", publications, {"editor": True}),
+    path("support/publications/preview/", preview_publication),
     path("support/publications/<str:publication_id>/", publications, {"editor": True}),
     path("incidents/", incidents),
     path("incidents/<str:incident_id>/", incident_detail),

@@ -61,6 +61,7 @@ export class ErrorBoundary extends Component {
         </div>
       </section>
     );
-    return outer ? <main id="main-content" className="px-5 py-12">{body}</main> : body;
+    const isAdmin = document.getElementById("root")?.dataset.workspace === "admin";
+    return outer ? <main id={isAdmin ? "workspace-content" : "main-content"} className="px-5 py-12">{body}</main> : body;
   }
 }

@@ -1,6 +1,9 @@
 """Private publication commands and a reader query that applies audience before paging."""
 from datetime import datetime, timezone
+import hashlib
+import hmac
 import json
+import re
 
 import frappe
 
@@ -10,6 +13,7 @@ from .tickets import OWNER, require_integration_user
 PUB = "Campus Publication"
 PUBLIC = ["name", "kind", "headline", "body", "notice_type", "published_at", "pinned", "expires_at", "report_fields", "modified"]
 EDITOR = PUBLIC + ["audience", "department", "state", "incident", "revision"]
+DERIVED_FACT_KEYS = ("service", "area", "unique_reporters", "restored_at")
 
 
 def canonical_utc(value):
@@ -19,6 +23,87 @@ def canonical_utc(value):
     if parsed.tzinfo is None:
         frappe.throw("Timestamp must include a timezone offset.")
     return parsed.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def derived_report_facts(incident, *, for_update=False):
+    members = read_members(incident.name, for_update=for_update)
+    return {
+        "service": incident.service,
+        "area": incident.location or "Unknown",
+        "unique_reporters": len({t[OWNER] for t in members if t.get(OWNER)}),
+        "restored_at": incident.restored_at or "Unknown",
+    }
+
+
+def canonical_content(values):
+    normalized = {
+        "kind": values["kind"],
+        "headline": values["headline"],
+        "body": values["body"],
+        "audience": values["audience"],
+        "department": values.get("department") or "",
+        "incident": values.get("incident") or "",
+        "pinned": bool(values.get("pinned")),
+        "expires_at": canonical_utc(values["expires_at"]) if values.get("expires_at") else None,
+        "notice_type": values.get("notice_type") or "Announcement",
+    }
+    if values["kind"] == "Report":
+        fields = values.get("report_fields") or {}
+        normalized["report_fields"] = {
+            key: fields.get(key, "") for key in ("verified_start", "root_cause", "resolution_actions", "preventive_steps")
+        }
+    return normalized
+
+
+def review_token(revision, values, facts):
+    payload = json.dumps(
+        {"revision": int(revision), "content": canonical_content(values), "report_facts": facts},
+        sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+@frappe.whitelist(methods=["POST"])
+def preview(values, publication_id=None, expected_revision=0):
+    require_integration_user()
+    if not isinstance(values, dict) or values.get("kind") != "Report":
+        frappe.throw("Preview is only supported for reports.")
+    if isinstance(expected_revision, bool):
+        frappe.throw("Invalid expected revision.")
+    try:
+        revision = int(expected_revision)
+    except (TypeError, ValueError):
+        frappe.throw("Invalid expected revision.")
+    if revision < 0:
+        frappe.throw("Invalid expected revision.")
+    if publication_id is not None:
+        if not isinstance(publication_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,140}", publication_id):
+            return {"error": "NOT_FOUND"}
+        doc = frappe.db.get_value(PUB, publication_id, ["name", "kind", "state", "revision"], as_dict=True)
+        if not doc:
+            return {"error": "NOT_FOUND"}
+        if doc.state == "Archived":
+            return {"error": "INVALID_STATE"}
+        if doc.kind != "Report":
+            return {"error": "REVIEW_CHANGED"}
+        if doc.revision != revision:
+            return {"error": "STALE_REVISION"}
+    elif revision != 0:
+        return {"error": "STALE_REVISION"}
+    incident_id = values.get("incident")
+    if not isinstance(incident_id, str) or not incident_id or not frappe.db.exists("Campus Incident", incident_id):
+        return {"error": "REVIEW_CHANGED"}
+    incident = get_incident(incident_id)
+    if incident.state != "Resolved" or incident.active_batch:
+        return {"error": "INCIDENT_LOCKED"}
+    facts = derived_report_facts(incident)
+    normalized = canonical_content(values)
+    return {
+        "revision": revision,
+        "preview_token": review_token(revision, normalized, facts),
+        "values": normalized,
+        "report_facts": facts,
+    }
 
 
 @frappe.whitelist(methods=["POST"])
@@ -77,9 +162,22 @@ def write(data, actor):
             frappe.throw("Notices cannot include report fields.")
         fields = values.get("report_fields", {}).copy() if doc.kind == "Report" else {}
         if doc.kind == "Report":
-            fields.update(service=incident.service, area=incident.location or "Unknown",
-                          unique_reporters=len({t[OWNER] for t in read_members(incident.name) if t.get(OWNER)}),
-                          restored_at=incident.restored_at or "Unknown")
+            facts = derived_report_facts(incident, for_update=True)
+            if action == "publish":
+                expected_token = data.get("preview_token")
+                if expected_token is not None:
+                    if not isinstance(expected_token, str) or not hmac.compare_digest(
+                        expected_token, review_token(doc.revision, values, facts),
+                    ):
+                        return {"error": "REVIEW_CHANGED"}, {}
+                else:
+                    saved_fields = json.loads(doc.report_fields or "{}")
+                    if not isinstance(saved_fields, dict):
+                        return {"error": "REVIEW_CHANGED"}, {}
+                    saved_facts = {key: saved_fields.get(key) for key in DERIVED_FACT_KEYS}
+                    if doc.incident != values["incident"] or saved_facts != facts:
+                        return {"error": "REVIEW_CHANGED"}, {}
+            fields.update(facts)
         expires_at = canonical_utc(values["expires_at"]) if values.get("expires_at") else None
         for field in ("headline", "body", "audience", "department", "incident", "pinned", "notice_type"):
             doc.set(field, values.get(field))
