@@ -74,9 +74,34 @@ if ((${#MISSING[@]} > 0)); then
     for item in "${MISSING[@]}"; do
         printf '  %s-%s %s\n' "$C_E_RED" "$C_E_RESET" "$item" >&2
     done
-    printf '\n%sTry starting the Docker version instead:%s\n' "$C_E_YELLOW" "$C_E_RESET" >&2
-    printf '  bash scripts/start-mac-docker.command\n' >&2
-    printf '  (or double-click scripts/start-mac-docker.command in Finder)\n' >&2
+    if [[ -t 0 ]]; then
+        printf '\n%sChoose an option:%s\n' "$C_E_YELLOW" "$C_E_RESET" >&2
+        printf '  1) See how to install the required runtimes (requires Fedora 45 Linux x86_64 or a Linux VM)\n' >&2
+        printf '  2) Run the Docker launcher instead (scripts/start-mac-docker.command)\n' >&2
+        printf '  3) Exit\n' >&2
+        read -r -p "Enter choice [1/2/3]: " choice || choice="3"
+        case "$choice" in
+            1)
+                printf '\nNative non-container setup fetches Fedora 45 Linux x86_64 RPMs and Debian x86_64 MariaDB binaries.\n' >&2
+                printf 'It cannot run directly on macOS. To run natively, use a Fedora 45 Linux x86_64 host or VM:\n' >&2
+                printf '  sudo dnf install -y python3 python3.14 nodejs nodejs-npm curl util-linux-core mariadb-connector-c git gcc make binutils tar xz rpm cpio coreutils\n' >&2
+                printf 'Or run Docker Desktop right here on macOS:\n' >&2
+                printf '  bash scripts/start-mac-docker.command\n' >&2
+                pause_on_finder
+                exit 1
+                ;;
+            2)
+                printf 'Switching to Docker launcher (scripts/start-mac-docker.command)...\n' >&2
+                exec bash "$ROOT/scripts/start-mac-docker.command"
+                ;;
+            *)
+                exit 1
+                ;;
+        esac
+    fi
+    printf '\n%sOptions:%s\n' "$C_E_YELLOW" "$C_E_RESET" >&2
+    printf '  1) Native setup requires Fedora 45 Linux x86_64 (not supported directly on macOS).\n' >&2
+    printf '  2) Try starting the Docker version instead: bash scripts/start-mac-docker.command\n' >&2
     pause_on_finder
     exit 1
 fi

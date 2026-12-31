@@ -72,14 +72,38 @@ echo %C_YELLOW%Missing or incompatible runtimes (%MISSING_COUNT% found^):%C_RESE
 type "%MISSING_LIST%" 1>&2
 del /q "%MISSING_LIST%" >nul 2>&1
 echo. 1>&2
-echo %C_YELLOW%Try starting the Docker version instead:%C_RESET% 1>&2
+echo %C_YELLOW%Choose an option:%C_RESET% 1>&2
+echo   1^) See how to install the required runtimes (requires Fedora 45 Linux x86_64 or WSL2^) 1>&2
+echo   2^) Run the Docker launcher instead (scripts\start-windows-docker.bat^) 1>&2
+echo   3^) Exit 1>&2
+set "CHOICE=3"
+set /p "CHOICE=Enter choice [1/2/3]: "
+if "%CHOICE%"=="1" goto :show_install_notes
+if "%CHOICE%"=="2" goto :run_docker
+exit /b 1
+
+:show_install_notes
+echo. 1>&2
+echo Native non-container setup fetches Fedora 45 Linux x86_64 RPMs and Debian x86_64 MariaDB binaries. 1>&2
+echo It cannot run directly on Windows. On a Fedora 45 Linux x86_64 host or WSL2 distro, run: 1>&2
+echo   sudo dnf install -y python3 python3.14 nodejs nodejs-npm curl util-linux-core mariadb-connector-c git gcc make binutils tar xz rpm cpio coreutils 1>&2
+echo Or run Docker Desktop right here on Windows: 1>&2
 echo   scripts\start-windows-docker.bat 1>&2
-echo   (or double-click scripts\start-windows-docker.bat in File Explorer^) 1>&2
 if "%DOUBLE_CLICKED%"=="1" (
     echo.
     pause
 )
 exit /b 1
+
+:run_docker
+echo Switching to Docker launcher (scripts\start-windows-docker.bat^)... 1>&2
+call "%SCRIPT_DIR%start-windows-docker.bat"
+set "DOCKER_RC=%ERRORLEVEL%"
+if "%DOUBLE_CLICKED%"=="1" (
+    echo.
+    pause
+)
+exit /b %DOCKER_RC%
 
 :check_cmd
 where %~1 >nul 2>&1

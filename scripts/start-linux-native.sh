@@ -14,6 +14,7 @@ RUNTIME="runtime-m1"
 NO_ROSTER=0
 NO_SEED=0
 MISSING=()
+MISSING_PKGS=()
 
 C_RESET="" C_BOLD="" C_DIM="" C_RED="" C_GREEN="" C_YELLOW="" C_CYAN=""
 C_E_RESET="" C_E_DIM="" C_E_RED="" C_E_YELLOW=""
@@ -30,6 +31,15 @@ fi
 
 log()  { printf '%s==>%s %s\n' "$C_CYAN" "$C_RESET" "$*"; }
 add_missing() { MISSING+=("$1"); }
+add_pkg() {
+    local pkg="$1" existing
+    if ((${#MISSING_PKGS[@]} > 0)); then
+        for existing in "${MISSING_PKGS[@]}"; do
+            [[ "$existing" == "$pkg" ]] && return 0
+        done
+    fi
+    MISSING_PKGS+=("$pkg")
+}
 fail() {
     printf '\n%s[ERROR]%s %s\n' "$C_E_RED" "$C_E_RESET" "$1" >&2
     shift || true
@@ -130,8 +140,131 @@ has_libmariadb() {
     [[ -f /usr/lib64/libmariadb.so.3 || -f /usr/lib/x86_64-linux-gnu/libmariadb.so.3 || -f /usr/lib/libmariadb.so.3 ]]
 }
 
+detect_pkg_manager() {
+    PKG_MANAGER=""
+    PKG_FAMILY="other"
+    if [[ -r /etc/os-release ]]; then
+        local os_id="" os_like=""
+        # shellcheck disable=SC1091
+        os_id=$(. /etc/os-release && printf '%s' "${ID:-}")
+        os_like=$(. /etc/os-release && printf '%s' "${ID_LIKE:-}")
+        case " $os_id $os_like " in
+            *" fedora "*|*" rhel "*) PKG_FAMILY="fedora" ;;
+            *" debian "*|*" ubuntu "*) PKG_FAMILY="debian" ;;
+        esac
+    fi
+    if [[ "$PKG_FAMILY" == "fedora" ]] && command -v dnf >/dev/null 2>&1; then
+        PKG_MANAGER="dnf"
+    elif [[ "$PKG_FAMILY" == "debian" ]] && command -v apt-get >/dev/null 2>&1; then
+        PKG_MANAGER="apt"
+    fi
+}
+
+map_pkg() {
+    local key="$1"
+    case "$PKG_MANAGER:$key" in
+        dnf:python3)     printf 'python3' ;;
+        dnf:python3.14)  printf 'python3.14' ;;
+        dnf:node)        printf 'nodejs' ;;
+        dnf:npm)         printf 'nodejs-npm' ;;
+        dnf:curl)        printf 'curl' ;;
+        dnf:flock)       printf 'util-linux-core' ;;
+        dnf:libmariadb)  printf 'mariadb-connector-c' ;;
+        dnf:git)         printf 'git' ;;
+        dnf:gcc)         printf 'gcc' ;;
+        dnf:make)        printf 'make' ;;
+        dnf:ar)          printf 'binutils' ;;
+        dnf:tar)         printf 'tar' ;;
+        dnf:xz)          printf 'xz' ;;
+        dnf:rpm)         printf 'rpm' ;;
+        dnf:rpm2cpio)    printf 'rpm' ;;
+        dnf:cpio)        printf 'cpio' ;;
+        dnf:sha256sum)   printf 'coreutils' ;;
+        apt:python3)     printf 'python3' ;;
+        apt:python3.14)  printf 'python3.14' ;;
+        apt:node)        printf 'nodejs' ;;
+        apt:npm)         printf 'npm' ;;
+        apt:curl)        printf 'curl' ;;
+        apt:flock)       printf 'util-linux' ;;
+        apt:libmariadb)  printf 'libmariadb3' ;;
+        apt:git)         printf 'git' ;;
+        apt:gcc)         printf 'gcc' ;;
+        apt:make)        printf 'make' ;;
+        apt:ar)          printf 'binutils' ;;
+        apt:tar)         printf 'tar' ;;
+        apt:xz)          printf 'xz-utils' ;;
+        apt:rpm)         printf 'rpm' ;;
+        apt:rpm2cpio)    printf 'rpm2cpio' ;;
+        apt:cpio)        printf 'cpio' ;;
+        apt:sha256sum)   printf 'coreutils' ;;
+        *)               printf '' ;;
+    esac
+}
+
+record_missing() {
+    local key="$1" label="$2" pkg
+    add_missing "$label"
+    if [[ -n "${PKG_MANAGER:-}" ]]; then
+        pkg=$(map_pkg "$key")
+        [[ -n "$pkg" ]] && add_pkg "$pkg"
+    fi
+}
+
+install_missing_runtimes() {
+    local confirm="" cmd_prefix=()
+    if [[ "$(id -u)" != "0" ]]; then
+        command -v sudo >/dev/null 2>&1 || \
+            fail "sudo was not found. Install the packages as root, or run: bash scripts/start-linux-docker.sh"
+        cmd_prefix=(sudo)
+    fi
+    if [[ "$PKG_MANAGER" == "dnf" ]]; then
+        log "Planned command: ${cmd_prefix[*]:+${cmd_prefix[*]} }dnf install -y ${MISSING_PKGS[*]}"
+        read -r -p "Proceed with installation? [y/N]: " confirm || true
+        case "$confirm" in
+            y|Y|yes|YES)
+                if ((${#cmd_prefix[@]} > 0)); then
+                    "${cmd_prefix[@]}" dnf install -y "${MISSING_PKGS[@]}" || \
+                        fail "dnf install failed." "Try starting the Docker version instead: bash scripts/start-linux-docker.sh"
+                else
+                    dnf install -y "${MISSING_PKGS[@]}" || \
+                        fail "dnf install failed." "Try starting the Docker version instead: bash scripts/start-linux-docker.sh"
+                fi
+                ;;
+            *)
+                log "Installation cancelled."
+                exit 1
+                ;;
+        esac
+    elif [[ "$PKG_MANAGER" == "apt" ]]; then
+        printf '\n%sNote:%s Native mode is tested on Fedora 45 x86_64 only; python3.14 may not exist in default Debian/Ubuntu repos.\n' "$C_YELLOW" "$C_RESET"
+        log "Planned command: ${cmd_prefix[*]:+${cmd_prefix[*]} }apt-get update && ${cmd_prefix[*]:+${cmd_prefix[*]} }apt-get install -y ${MISSING_PKGS[*]}"
+        read -r -p "Proceed with installation? [y/N]: " confirm || true
+        case "$confirm" in
+            y|Y|yes|YES)
+                if ((${#cmd_prefix[@]} > 0)); then
+                    "${cmd_prefix[@]}" apt-get update && "${cmd_prefix[@]}" apt-get install -y "${MISSING_PKGS[@]}" || \
+                        fail "apt-get install failed (python3.14 may require a separate source on this Debian/Ubuntu release)." \
+                             "Recommended instead: bash scripts/start-linux-docker.sh"
+                else
+                    apt-get update && apt-get install -y "${MISSING_PKGS[@]}" || \
+                        fail "apt-get install failed (python3.14 may require a separate source on this Debian/Ubuntu release)." \
+                             "Recommended instead: bash scripts/start-linux-docker.sh"
+                fi
+                ;;
+            *)
+                log "Installation cancelled."
+                exit 1
+                ;;
+        esac
+    fi
+}
+
 check_native_runtimes() {
-    local os_name arch m0="$ROOT/.venv/m0" need_prepare=0 tool
+    local allow_prompt="${1:-1}" os_name arch m0="$ROOT/.venv/m0" need_prepare=0 tool choice="" can_install=0
+    MISSING=()
+    MISSING_PKGS=()
+    detect_pkg_manager
+
     os_name=$(uname -s 2>/dev/null || printf 'unknown')
     arch=$(uname -m 2>/dev/null || printf 'unknown')
 
@@ -145,49 +278,97 @@ check_native_runtimes() {
     elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then
         PYTHON_BIN="python"
     else
-        add_missing "Python 3 (python3)"
+        record_missing python3 "Python 3 (python3)"
     fi
 
-    if [[ ! -x "$m0/bench/env/bin/python" ]]; then
-        need_prepare=1
-    fi
-    if [[ ! -x "$m0/db/usr/sbin/mariadbd" ]]; then
-        need_prepare=1
-    fi
-    if [[ ! -x "$m0/redis-7.4.2/src/redis-server" ]]; then
+    if [[ ! -x "$m0/bench/env/bin/python" || ! -x "$m0/db/usr/sbin/mariadbd" || ! -x "$m0/redis-7.4.2/src/redis-server" ]]; then
         need_prepare=1
     fi
 
     if [[ "$need_prepare" == 1 || ! -x "$ROOT/.venv/bin/python" ]]; then
         if ! command -v python3.14 >/dev/null 2>&1; then
-            add_missing "Python 3.14 (python3.14) — required to create .venv and Frappe bench environment"
+            record_missing python3.14 "Python 3.14 (python3.14) — required to create .venv and Frappe bench environment"
         fi
     fi
 
-    command -v node >/dev/null 2>&1 || add_missing "Node.js (node; version 22 recommended)"
-    command -v npm >/dev/null 2>&1 || add_missing "npm (comes with Node.js 22)"
-    command -v curl >/dev/null 2>&1 || add_missing "curl"
-    command -v flock >/dev/null 2>&1 || add_missing "flock (util-linux)"
-    has_libmariadb || add_missing "MariaDB client library (libmariadb.so.3)"
+    command -v node >/dev/null 2>&1 || record_missing node "Node.js (node; version 22 recommended)"
+    command -v npm >/dev/null 2>&1 || record_missing npm "npm (comes with Node.js 22)"
+    command -v curl >/dev/null 2>&1 || record_missing curl "curl"
+    command -v flock >/dev/null 2>&1 || record_missing flock "flock (util-linux)"
+    has_libmariadb || record_missing libmariadb "MariaDB client library (libmariadb.so.3)"
 
     if [[ "$need_prepare" == 1 ]]; then
         for tool in git gcc make ar tar xz rpm rpm2cpio cpio sha256sum; do
             if ! command -v "$tool" >/dev/null 2>&1; then
-                add_missing "$tool (needed by scripts/m0/prepare.sh for first-time native setup)"
+                record_missing "$tool" "$tool (needed by scripts/m0/prepare.sh for first-time native setup)"
             fi
         done
     fi
 
-    if ((${#MISSING[@]} > 0)); then
-        printf '\n%s[ERROR] You do not have the required runtime software to start the application natively.%s\n' "$C_E_RED" "$C_E_RESET" >&2
-        printf '\n%sMissing or unavailable runtimes on this device:%s\n' "$C_E_YELLOW" "$C_E_RESET" >&2
-        for tool in "${MISSING[@]}"; do
-            printf '  %s-%s %s\n' "$C_E_RED" "$C_E_RESET" "$tool" >&2
-        done
-        printf '\n%sTry starting the Docker version instead:%s\n' "$C_E_YELLOW" "$C_E_RESET" >&2
-        printf '  bash scripts/start-linux-docker.sh\n\n' >&2
-        exit 1
+    if ((${#MISSING[@]} == 0)); then
+        return 0
     fi
+
+    printf '\n%s[ERROR] You do not have the required runtime software to start the application natively.%s\n' "$C_E_RED" "$C_E_RESET" >&2
+    printf '\n%sMissing or unavailable runtimes on this device:%s\n' "$C_E_YELLOW" "$C_E_RESET" >&2
+    for tool in "${MISSING[@]}"; do
+        printf '  %s-%s %s\n' "$C_E_RED" "$C_E_RESET" "$tool" >&2
+    done
+
+    if [[ "$os_name" == "Linux" && "$arch" == "x86_64" && -n "$PKG_MANAGER" && ${#MISSING_PKGS[@]} -gt 0 ]]; then
+        can_install=1
+    fi
+
+    if [[ "$allow_prompt" == 1 && -t 0 ]]; then
+        printf '\n%sChoose an option:%s\n' "$C_E_YELLOW" "$C_E_RESET" >&2
+        if [[ "$can_install" == 1 ]]; then
+            if [[ "$PKG_MANAGER" == "dnf" ]]; then
+                printf '  1) Install the required runtimes with dnf (Fedora)\n' >&2
+            else
+                printf '  1) Install the required runtimes with apt-get (Debian/Ubuntu; native mode is tested on Fedora 45 only)\n' >&2
+            fi
+        else
+            printf '  1) Show manual setup notes (automatic install is only mapped for Fedora/Debian x86_64)\n' >&2
+        fi
+        printf '  2) Run the Docker launcher instead (bash scripts/start-linux-docker.sh)\n' >&2
+        printf '  3) Exit\n' >&2
+        read -r -p "Enter choice [1/2/3]: " choice || choice="3"
+        case "$choice" in
+            1)
+                if [[ "$can_install" == 1 ]]; then
+                    install_missing_runtimes
+                    hash -r
+                    check_native_runtimes 0
+                    return 0
+                else
+                    printf '\nNative setup uses Fedora 45 x86_64 binaries (Python 3.14, Node 22, libmariadb.so.3, rpm/rpm2cpio).\n' >&2
+                    printf 'On non-Fedora or non-x86_64 Linux, install those manually or use Docker:\n' >&2
+                    printf '  bash scripts/start-linux-docker.sh\n\n' >&2
+                    exit 1
+                fi
+                ;;
+            2)
+                log "Switching to Docker launcher (scripts/start-linux-docker.sh)..."
+                exec bash "$ROOT/scripts/start-linux-docker.sh"
+                ;;
+            *)
+                exit 1
+                ;;
+        esac
+    fi
+
+    printf '\n%sOptions:%s\n' "$C_E_YELLOW" "$C_E_RESET" >&2
+    if [[ "$can_install" == 1 ]]; then
+        if [[ "$PKG_MANAGER" == "dnf" ]]; then
+            printf '  1) Install with Fedora dnf: sudo dnf install -y %s\n' "${MISSING_PKGS[*]}" >&2
+        else
+            printf '  1) Install with Debian/Ubuntu apt-get (tested on Fedora 45 only): sudo apt-get update && sudo apt-get install -y %s\n' "${MISSING_PKGS[*]}" >&2
+        fi
+    else
+        printf '  1) Native mode targets Fedora 45 x86_64; install the missing tools listed above manually.\n' >&2
+    fi
+    printf '  2) Try starting the Docker version instead: bash scripts/start-linux-docker.sh\n\n' >&2
+    exit 1
 }
 
 check_port_free() {
