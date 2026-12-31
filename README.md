@@ -4,26 +4,40 @@ Campus Helpdesk is a browser app for reporting campus issues and tracking resolu
 
 ## Run with Docker on Windows, macOS or Linux
 
-Install Docker Desktop with Linux containers, or Docker Engine with the Compose plugin on Linux. Run `docker version` and check for both Client and Server. Use `python3 scripts/init_env.py` once from the checkout to generate `.env` (use `py -3 scripts/init_env.py` in Windows PowerShell). The generator preserves an existing `.env`. Keep this file with its database volumes. [Docker Compose installation](https://docs.docker.com/compose/install/)
+Install Docker Desktop with Linux containers (or Docker Engine with the Compose v2 plugin on Linux) and Python 3. Run the Docker launcher for your operating system from the repository root:
 
-Run the same commands in PowerShell or a macOS/Linux terminal from the repository root.
+| Operating system | Docker launcher | Native launcher |
+|---|---|---|
+| **Windows** (CMD / PowerShell / double-click) | `scripts\start-windows-docker.bat` | `scripts\start-windows-native.bat` |
+| **macOS** (Terminal / Finder double-click) | `bash scripts/start-mac-docker.command` | `bash scripts/start-mac-native.command` |
+| **Linux** (prompts for `sudo` only if needed) | `bash scripts/start-linux-docker.sh` | `bash scripts/start-linux-native.sh` |
+
+Each Docker launcher preserves any existing `.env` (otherwise generating one with `0600` permissions via [scripts/init_env.py](scripts/init_env.py)), validates `compose.yaml` and `.env`, checks host port availability, runs the Frappe/Helpdesk bootstrap on first run, waits until the login page responds, copies the fictional account file to gitignored `private/demo-accounts.json` (`0600`), imports the fictional demo roster when empty, and loads the repeatable reviewer scenario. **First run** downloads images and builds pinned Frappe/Helpdesk assets (several minutes). **Repeat runs** automatically skip bootstrap and image rebuilds when they are already present and start quickly. Pass `--setup` or `--rebuild` to force them again. If any step fails, the script prints the failing container or log tail and explains the likely cause.
+
+Open **http://127.0.0.1:8080** (or your configured `CAMPUS_PORT`) and sign in with `student01@example.com` using the `student01` entry in `private/demo-accounts.json`. Only the frontend publishes a port; it proxies API, login, Admin, and static requests to Django on the same browser origin.
+
+Useful Docker launcher flags (supported by all three `start-*-docker.*` scripts):
+
+- `--status` — show container status.
+- `--stop` — stop containers while keeping databases and private files.
+- `--setup` / `--rebuild` — re-run bootstrap / rebuild all images.
+- `--no-seed` / `--no-roster` — start without demo fixtures or the demo roster.
+
+<details>
+<summary>Manual Docker Compose commands</summary>
 
 ```sh
+python3 scripts/init_env.py
 docker compose --profile bootstrap build setup
 docker compose --profile bootstrap run --rm -T setup
 docker compose --profile application up -d --build
 docker compose --profile application ps
-```
-
-Open **http://127.0.0.1:8080** when the services are ready. If 8080 is occupied, set `CAMPUS_PORT=18080` in `.env` before starting and use the new port in the URL. Copy `/var/lib/campus/demo-accounts.json` from the Django container into a private local folder with `docker compose --profile application cp django:/var/lib/campus/demo-accounts.json <private-folder>`. Open that copy locally and use the `student01` entry to sign in as `student01@example.com`. Allow time on the first run to download the images, build the pinned Frappe and Helpdesk assets and create the site. Setup provisions a dedicated Agent. A small named volume gives Django read-only access to the Agent credentials. Only the frontend publishes a port. It forwards API, login, Admin and static requests to Django on the same browser origin.
-
-Load the fictional reviewer scenario through Django. The command can be repeated.
-
-```sh
+docker compose --profile application cp django:/var/lib/campus/demo-accounts.json private/demo-accounts.json
 docker compose --profile application exec -T -e CAMPUS_TEST_ORIGIN=http://127.0.0.1:8081 -e CAMPUS_DEMO_CREDENTIAL_FILE=/var/lib/campus/demo-accounts.json django python scripts/supplement/seed_demo.py
+docker compose --profile application exec -T django python backend/manage.py import_campus_roster /dev/stdin < scripts/fixtures/demo-campus-roster.csv
 ```
 
-Check the live Helpdesk site and stop the app while keeping the databases and private files.
+Verify the live Helpdesk site or stop the app manually:
 
 ```sh
 docker compose exec -T web curl -fsS -H "Host: campus.localhost" http://127.0.0.1:8000/api/method/ping
@@ -31,21 +45,30 @@ docker compose exec -T web bash -ec "cd frappe-bench && bench --site campus.loca
 docker compose --profile application stop
 ```
 
+</details>
+
 The container workflow was exercised with Podman on Linux x86-64. The test used temporary host networking for the initial source and asset downloads, then ran the app on the normal Compose network. See the [test results](docs/PROGRESS.md#m6-desktop-hosting-and-phone-browser-portability).
 
 ### Open on Android or iPhone over Wi‑Fi
 
 1. Connect the phone and the desktop host to the same trusted private Wi‑Fi network. Find the desktop's IPv4 address in its network settings.
-2. Set `CAMPUS_BIND_IP` in `.env` to that address, for example `192.168.1.25`. Restart with `docker compose --profile application up -d`. If host port 8080 is occupied, also set `CAMPUS_PORT` to an available port.
+2. Set `CAMPUS_BIND_IP` in `.env` to that address, for example `192.168.1.25`. Restart with your OS Docker launcher (e.g. `bash scripts/start-linux-docker.sh --skip-setup --no-build`) or `docker compose --profile application up -d`. If host port 8080 is occupied, also set `CAMPUS_PORT` to an available port.
 3. Open `http://192.168.1.25:8080` in Chrome on Android or Safari on iPhone, using the host's address and selected port. Use that same URL on the desktop during the demo. Select a JPEG, PNG or WebP when attaching evidence. A screenshot is a convenient option on iPhone.
 
-If the desktop opens the address and the phone cannot, check that the host firewall permits the app port on the private network and that Wi‑Fi allows devices to reach each other. Use only fictional records in this HTTP mode. Keep router port forwarding off. Restore `CAMPUS_BIND_IP=127.0.0.1` and rerun `up -d` when finished. The UI uses Tailwind 4, whose core browser baseline is Chrome 111, Safari 16.4 and Firefox 128. [Browser baseline](https://tailwindcss.com/docs/compatibility) · [Docker Desktop port networking](https://docs.docker.com/desktop/features/networking/)
+If the desktop opens the address and the phone cannot, check that the host firewall permits the app port on the private network and that Wi‑Fi allows devices to reach each other. Use only fictional records in this HTTP mode. Keep router port forwarding off. Restore `CAMPUS_BIND_IP=127.0.0.1` and restart when finished. The UI uses Tailwind 4, whose core browser baseline is Chrome 111, Safari 16.4 and Firefox 128. [Browser baseline](https://tailwindcss.com/docs/compatibility) · [Docker Desktop port networking](https://docs.docker.com/desktop/features/networking/)
 
 ## Run Campus Helpdesk locally
 
-This native development and verification path uses Fedora 45. For phone access with the native launcher, run `CAMPUS_BIND_IP=192.168.1.25 bash scripts/m1/run.sh` with the desktop host's private address.
+The non-container native stack targets **Fedora 45 Linux x86_64** with Node 22.23.4 and npm 10.9.9. Every `start-*-native.*` launcher checks all required native runtimes upfront; if any are missing or incompatible on that device, it lists every missing item and directs you to the matching `start-*-docker.*` launcher. On Fedora 45:
 
-Use the native prerequisites below and Node 22.23.4 with npm 10.9.9. Prepare the native dependencies once per checkout. If the M0 installation already works, start with the Python and frontend install commands. The Python requirements pin scikit-learn 1.10.0 and the dependencies used for matching.
+```sh
+bash scripts/start-linux-native.sh
+```
+
+Add `--compiled` to serve the built `frontend/dist` bundle instead of the Vite dev server, or `--runtime runtime-name` to isolate a separate local database. For phone access with the native launcher, run `CAMPUS_BIND_IP=192.168.1.25 bash scripts/start-linux-native.sh` with the desktop host's private address.
+
+<details>
+<summary>Manual native commands</summary>
 
 ```sh
 bash scripts/m0/prepare.sh
@@ -54,6 +77,8 @@ npm ci --prefix frontend
 bash scripts/m1/run.sh -- .venv/bin/python scripts/supplement/seed_demo.py
 bash scripts/m1/run.sh
 ```
+
+</details>
 
 Open **http://127.0.0.1:8080**. The startup command prints the path to a mode-0600 demo credential file. Open it locally and sign in as `student01@example.com` with the `student01` password. Use `student02@example.com` for the requester isolation check, `staff01@example.com` to see the shared requester interface, `support01@example.com` to see all Campus tickets, and `admin01@example.com` for Django Admin at `/admin/`. The loopback-only native launcher initializes the five fictional accounts with a shared demo password. Later starts preserve existing credentials and administrator changes. Repeat startup preserves the site and accounts. Press Ctrl+C in the terminal to stop the local processes.
 
@@ -68,15 +93,12 @@ Open **Create a Student or Staff account** on the sign-in page. Enter a matching
 |Student|`ST-26001`|`newstudent@example.com`|
 |Staff|`EMP-26001`|`newstaff@example.com`|
 
-Load the fictional roster once into a running native demo after the migrations apply.
+The OS launcher scripts import the fictional roster automatically when the roster table is empty. To re-import it manually into a running native or Docker demo:
 
 ```sh
+# Native
 DB_HOST=127.0.0.1 DB_PORT=13306 .venv/bin/python backend/manage.py import_campus_roster scripts/fixtures/demo-campus-roster.csv
-```
-
-For the Docker demo, run the equivalent through the Django service.
-
-```sh
+# Docker
 docker compose --profile application exec -T django python backend/manage.py import_campus_roster /dev/stdin < scripts/fixtures/demo-campus-roster.csv
 ```
 
