@@ -118,7 +118,7 @@ echo.
 echo Start Campus Helpdesk on Windows using Docker Desktop (Linux containers).
 echo You can also double-click start-windows-docker.bat in File Explorer.
 echo.
-echo Requires at least 4 GB RAM (or 4 GB swap) allocated to Docker Desktop / WSL2.
+echo Tested on Windows Docker Desktop / WSL2 with 4 GB RAM and 4 GB swap.
 echo First run builds pinned Frappe/Helpdesk assets (several minutes).
 echo Repeat runs skip bootstrap and rebuilds automatically and start quickly.
 echo.
@@ -563,10 +563,10 @@ if not "%STEP_RC%"=="0" (
         findstr /i /c:"Fetching pinned" "%STEP_LOG%" >nul 2>&1
         if not errorlevel 1 echo %C_YELLOW%Warning:%C_RESET% Timed out downloading pinned Frappe/Helpdesk/Telephony sources from github.com. Try another network or VPN and retry. 1>&2
     )
-    if "%STEP_RC%"=="137" echo %C_YELLOW%Warning:%C_RESET% Process terminated with exit 137 - likely out-of-memory. Raise Docker Desktop / WSL2 memory to at least 4 GB RAM or 4 GB swap. 1>&2
-    if "%STEP_RC%"=="143" echo %C_YELLOW%Warning:%C_RESET% Process terminated with exit 143 - often out-of-memory during asset build. Raise Docker Desktop / WSL2 memory to at least 4 GB RAM or 4 GB swap. 1>&2
+    if "%STEP_RC%"=="137" echo %C_YELLOW%Warning:%C_RESET% Process terminated with exit 137 - likely out-of-memory. Configure Docker Desktop / WSL2 with 4 GB RAM and 4 GB swap. 1>&2
+    if "%STEP_RC%"=="143" echo %C_YELLOW%Warning:%C_RESET% Process terminated with exit 143 - often out-of-memory during asset build. Configure Docker Desktop / WSL2 with 4 GB RAM and 4 GB swap. 1>&2
     findstr /i /c:"OOMKilled" /c:"write EPIPE" "%STEP_LOG%" >nul 2>&1
-    if not errorlevel 1 echo %C_YELLOW%Warning:%C_RESET% Out-of-memory indicator detected. Raise Docker Desktop / WSL2 memory to at least 4 GB RAM or 4 GB swap (see docs\SETUP.md^). 1>&2
+    if not errorlevel 1 echo %C_YELLOW%Warning:%C_RESET% Out-of-memory indicator detected. Configure Docker Desktop / WSL2 with 4 GB RAM and 4 GB swap (see docs\SETUP.md^). 1>&2
     findstr /i /c:"port is already allocated" /c:"address already in use" /c:"Bind for" /c:"ports are not available" /c:"Only one usage of each socket address" "%STEP_LOG%" >nul 2>&1
     if not errorlevel 1 echo %C_YELLOW%Warning:%C_RESET% Host port %APP_PORT% is occupied. Stop that process or set CAMPUS_PORT=18080 in .env. 1>&2
     findstr /i /c:"no space left" "%STEP_LOG%" >nul 2>&1

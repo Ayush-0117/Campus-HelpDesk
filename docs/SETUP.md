@@ -4,7 +4,7 @@ Run commands from the repository root. For review, use a clone you can access wi
 
 ## Container demo
 
-Install Docker Desktop with Linux containers on Windows or macOS, or Docker Engine with the Compose v2 plugin on Linux. Allocate at least **4 GB RAM (or 4 GB swap)** to Docker Desktop / WSL2 for the first-time Frappe/Helpdesk asset build (the `setup` container peaked at `1.58 GiB` alongside `db`/`redis` in QA; steady-state idle across all seven containers is `~679 MiB`). Install Python 3 on the host for the environment generator, and allow registry and source downloads during the first run.
+Install Docker Desktop with Linux containers on Windows or macOS, or Docker Engine with the Compose v2 plugin on Linux. The tested Windows Docker Desktop / WSL2 configuration allocates **4 GB RAM and 4 GB swap** for the first-time Frappe/Helpdesk asset build (the `setup` container peaked at `1.58 GiB` alongside `db`/`redis`; steady-state idle across all seven containers is `~679 MiB`). Install Python 3 on the host for the environment generator, and allow registry and source downloads during the first run.
 
 | Host | Start |
 | --- | --- |
@@ -93,7 +93,7 @@ bash scripts/m1/run.sh -- .venv/bin/python backend/manage.py import_campus_roste
 
 ## Troubleshooting and private phone access
 
-- If first-run Docker bootstrap exits during `bench init` / `esbuild` with `OOMKilled=true`, `exit code 143`, or `write EPIPE`, raise Docker Desktop / WSL2 memory to at least **4 GB RAM (or 4 GB swap)**. On Windows, create or update `%UserProfile%\.wslconfig` with:
+- If first-run Docker bootstrap exits during `bench init` / `esbuild` with `OOMKilled=true`, `exit code 143`, or `write EPIPE`, configure Docker Desktop / WSL2 with the tested **4 GB RAM and 4 GB swap** allocation (a `memory=2GB` / `swap=0` limit hit OOM during first run). On Windows, create or update `%UserProfile%\.wslconfig` with:
 
   ```ini
   [wsl2]
@@ -151,4 +151,4 @@ bash scripts/supplement/check_restore_compose.sh "/path/to/protected-compose-bac
 | Django stack | Django 5.2.20, DRF 3.18.3, mysqlclient 2.2.7, Django Unfold 0.111.0 |
 | Frontend | Node 22.23.4 and npm 10.9.9 on native, React 19.3.1, React Router 7.18.8, Axios 1.23.0, Vite 8.4.6, Tailwind 4.3.5 |
 
-The native and Compose setups use the same Frappe app revisions. Compose images are pinned by digest in the source. The Linux Podman runtime evidence is for x86-64. Windows or macOS Docker Desktop, execution on ARM64, and physical phone checks remain unverified. [Native pins](../scripts/m0/prepare.sh) · [Container bootstrap](../scripts/bootstrap.sh) · [Python dependencies](../backend/requirements.txt) · [Frontend dependencies](../frontend/package.json)
+The native and Compose setups use the same Frappe app revisions. Compose images are pinned by digest in the source. Linux Podman runtime evidence is for x86-64. Windows 11 x86-64 Docker Desktop (WSL2 with `4 GB` RAM and `4 GB` swap) was exercised at `2701a21`; the newer launcher changes from `c26f6df` still need a real Windows rerun. macOS Docker Desktop, execution on ARM64, and physical phone checks remain unverified. [Native pins](../scripts/m0/prepare.sh) · [Container bootstrap](../scripts/bootstrap.sh) · [Python dependencies](../backend/requirements.txt) · [Frontend dependencies](../frontend/package.json)

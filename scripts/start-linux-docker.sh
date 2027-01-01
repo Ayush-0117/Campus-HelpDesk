@@ -334,7 +334,7 @@ explain_docker_error_text() {
     local text="$1" rc="${2:-1}"
     if ((rc == 137 || rc == 143)); then
         warn "Process terminated (exit $rc) - often out-of-memory during first-time Frappe/Helpdesk asset build."
-        warn "Allocate at least 4 GB RAM (or 4 GB swap) to Docker and retry. See docs/SETUP.md for details."
+        warn "Configure Docker with 4 GB RAM and 4 GB swap (the tested Windows/WSL2 allocation) and retry. See docs/SETUP.md for details."
     fi
     if ((rc == 124)); then
         case "$text" in
