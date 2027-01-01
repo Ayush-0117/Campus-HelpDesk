@@ -4,7 +4,7 @@ Run commands from the repository root. For review, use a clone you can access wi
 
 ## Container demo
 
-Install Docker Desktop with Linux containers on Windows or macOS, or Docker Engine with the Compose v2 plugin on Linux. Install Python 3 on the host for the environment generator, and allow registry and source downloads during the first run.
+Install Docker Desktop with Linux containers on Windows or macOS, or Docker Engine with the Compose v2 plugin on Linux. Allocate at least **4 GB RAM (or 4 GB swap)** to Docker Desktop / WSL2 for the first-time Frappe/Helpdesk asset build (the `setup` container peaked at `1.58 GiB` alongside `db`/`redis` in QA; steady-state idle across all seven containers is `~679 MiB`). Install Python 3 on the host for the environment generator, and allow registry and source downloads during the first run.
 
 | Host | Start |
 | --- | --- |
@@ -18,7 +18,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The default publishes only 
 
 ### Manual Compose commands
 
-Use the first command only when `.env` is absent. The generator uses [.env.example](../.env.example), sets private random values and declines to overwrite a file. Keep it owner-readable only and preserve the associated secrets when reusing volumes. The bootstrapped Agent file resides in a dedicated volume mounted read-only into Django. The browser never needs it.
+Use the first command only when `.env` is absent. The generator uses [.env.example](../.env.example), sets private random values and declines to overwrite a file. Keep it owner-readable only (on Windows NTFS, restrict inherited ACLs with `icacls .env /inheritance:r /grant:r "%USERDOMAIN%\%USERNAME%:F"` and the same for `private\demo-accounts.json`; `scripts\start-windows-docker.bat` applies this automatically) and preserve the associated secrets when reusing volumes. The bootstrapped Agent file resides in a dedicated volume mounted read-only into Django. The browser never needs it.
 
 ```sh
 python3 scripts/init_env.py
@@ -93,6 +93,15 @@ bash scripts/m1/run.sh -- .venv/bin/python backend/manage.py import_campus_roste
 
 ## Troubleshooting and private phone access
 
+- If first-run Docker bootstrap exits during `bench init` / `esbuild` with `OOMKilled=true`, `exit code 143`, or `write EPIPE`, raise Docker Desktop / WSL2 memory to at least **4 GB RAM (or 4 GB swap)**. On Windows, create or update `%UserProfile%\.wslconfig` with:
+
+  ```ini
+  [wsl2]
+  memory=4GB
+  swap=4GB
+  ```
+
+  Then run `wsl --shutdown`, restart Docker Desktop, and re-run `scripts\start-windows-docker.bat`.
 - If startup reports a port conflict, stop the stack using that port. Native shared ports require sequential test runs. For Docker, `--status` and `docker compose --profile application logs --tail=100` show service state. Check the stopped service before rerunning bootstrap. Preserve existing named volumes and credentials.
 - If Python packages or Frappe archives fail to download, rerun after connectivity is restored. The native download manifest must match before installing archived sources. Keep local site configs, database details and expanded Compose output private.
 - For a fictional phone demo, use the same trusted Wi-Fi network and set Docker's `CAMPUS_BIND_IP` to the host's private IPv4 address, such as `192.168.1.25`. Restart and open `http://192.168.1.25:8080` on both devices. For native Fedora, set `CAMPUS_BIND_IP=192.168.1.25` when invoking the launcher. Verify local firewall and Wi-Fi peer access if the phone cannot connect. Restore loopback after the demo and leave router port forwarding off.
@@ -122,7 +131,7 @@ bash scripts/supplement/backup.sh
 bash scripts/supplement/check_restore.sh "/path/to/protected-native-backup"
 ```
 
-For Compose, the backup runs against the selected project and the drill uses a disposable container with `--network none`. On staging, set `CAMPUS_STAGING_BACKUP=1`, `COMPOSE_PROJECT_NAME` and `CAMPUS_ENV_FILE` for the backup. Keep backup archives private. Expected data loss after a failure depends on the time since the last successful backup. Recovery time depends on the archive size and host.
+For Compose, the backup runs against the selected project and the drill uses a disposable container with `--network none`. On staging, set `CAMPUS_STAGING_BACKUP=1`, `COMPOSE_PROJECT_NAME` and `CAMPUS_ENV_FILE` for the backup. On Windows, run these drills in WSL or Git Bash (the scripts handle `python3`/`python` fallback and `cygpath` path conversion in Git Bash). Keep backup archives private. Expected data loss after a failure depends on the time since the last successful backup. Recovery time depends on the archive size and host.
 
 ```sh
 bash scripts/supplement/backup_compose.sh

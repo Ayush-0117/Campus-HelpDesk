@@ -8,7 +8,50 @@ if [[ ${1:-} == "--expect-files" ]]; then
     expect_files=1
     shift
 fi
-backup=$(realpath "${1:?Supply a protected Compose backup directory}")
+is_windows_bash() {
+    case "$(uname -s 2>/dev/null || printf 'unknown')" in
+        MINGW*|MSYS*|CYGWIN*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+detect_python() {
+    local candidate
+    for candidate in python3 python; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            if "$candidate" -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then
+                PYTHON_BIN="$candidate"
+                PYTHON_PLATFORM=$("$candidate" -c 'import sys; print(sys.platform)' 2>/dev/null || printf 'unknown')
+                return 0
+            fi
+        fi
+    done
+    echo "Python 3 is required for the Compose restore drill." >&2
+    exit 1
+}
+
+to_posix_path() {
+    local p="$1"
+    if is_windows_bash && command -v cygpath >/dev/null 2>&1; then
+        case "$p" in
+            [A-Za-z]:/*|[A-Za-z]:\\*) cygpath -u "$p"; return 0 ;;
+        esac
+    fi
+    printf '%s' "$p"
+}
+
+to_python_path() {
+    local p="$1"
+    if is_windows_bash && [[ "${PYTHON_PLATFORM:-}" == "win32" ]] && command -v cygpath >/dev/null 2>&1; then
+        cygpath -w "$p"
+        return 0
+    fi
+    printf '%s' "$p"
+}
+
+detect_python
+raw_backup="${1:?Supply a protected Compose backup directory}"
+backup=$(realpath "$(to_posix_path "$raw_backup")")
 test -s "$backup/campus_auth.sql"
 gzip -t "$backup"/*.sql.gz
 tar tf "$backup"/*private-files.tar >/dev/null
@@ -48,11 +91,11 @@ gzip -dc "$backup"/*.sql.gz | "$engine" exec -i "$cid" mariadb -u root restored_
 
 for archive in "$backup"/*-files.tar; do
     test -f "$archive" || continue
-    python3 -c '
+    "$PYTHON_BIN" -c '
 import sys, tarfile
 with tarfile.open(sys.argv[1]) as bundle:
     bundle.extractall(sys.argv[2], filter="data")
-' "$archive" "$work"
+' "$(to_python_path "$archive")" "$(to_python_path "$work")"
 done
 
 "$engine" exec "$cid" mariadb -u root -N -e "SELECT uuid FROM restored_auth.accounts_user;" >"$work/auth.tsv"
@@ -63,7 +106,7 @@ for table in "tabCampus Incident" "tabCampus Incident Audit" "tabCampus Review D
     "$engine" exec "$cid" mariadb -u root -N -e "SELECT COUNT(*) FROM restored_site.\`$table\`;" >>"$work/table_counts.tsv"
 done
 
-python3 - "$work" "$backup" "$expect_files" <<'PY'
+"$PYTHON_BIN" - "$(to_python_path "$work")" "$(to_python_path "$backup")" "$expect_files" <<'PY'
 import json
 from pathlib import Path
 import sys

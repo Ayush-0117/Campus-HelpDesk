@@ -33,10 +33,16 @@ pinned_source() {
 frappe_rev=1e59ebb8121933131de8bea83d58e8e6c80ac43b
 telephony_rev=ce3eed5283b4145c4d9fd9e79f3fc24aff0a5896
 helpdesk_rev=251c77ee432d943c5bba371a517c7b3c858e8346
+if [[ -d frappe-bench && ! -f "frappe-bench/sites/$site/site_config.json" ]]; then
+    if [[ ! -d frappe-bench/apps/frappe/.git || ! -f frappe-bench/sites/assets/assets.json ]]; then
+        echo "Removing incomplete frappe-bench from an interrupted previous setup..."
+        rm -rf frappe-bench
+    fi
+fi
 if [[ ! -d frappe-bench ]]; then
     pinned_source frappe https://github.com/frappe/frappe "$frappe_rev"
-    bench init --python "$(command -v python3)" --frappe-path "$staging/frappe" --frappe-branch campus-pinned \
-        --skip-redis-config-generation frappe-bench
+    bench init --rollback --python "$(command -v python3)" --frappe-path "$staging/frappe" --frappe-branch campus-pinned \
+        --skip-redis-config-generation frappe-bench </dev/null
 fi
 cd frappe-bench
 test "$(git -C apps/frappe rev-parse HEAD)" = "$frappe_rev" || { echo "Review the existing Framework revision."; exit 1; }
@@ -71,6 +77,9 @@ for app in telephony helpdesk; do
     fi
     test "$(git -C "apps/$app" rev-parse HEAD)" = "${!rev_var}" || { echo "Review the existing $app revision."; exit 1; }
 done
+if [[ ! -f sites/assets/assets.json ]]; then
+    bench build --app frappe
+fi
 bench build --app helpdesk
 if [[ ! -f sites/$site/site_config.json ]]; then
     bench new-site "$site" --db-host db --mariadb-user-host-login-scope='%' \

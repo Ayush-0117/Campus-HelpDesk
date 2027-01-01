@@ -332,6 +332,10 @@ show_service_logs() {
 
 explain_docker_error_text() {
     local text="$1" rc="${2:-1}"
+    if ((rc == 137 || rc == 143)); then
+        warn "Process terminated (exit $rc) - often out-of-memory during first-time Frappe/Helpdesk asset build."
+        warn "Allocate at least 4 GB RAM (or 4 GB swap) to Docker and retry. See docs/SETUP.md for details."
+    fi
     if ((rc == 124)); then
         case "$text" in
             *Fetching\ pinned*)
@@ -383,9 +387,10 @@ diagnose_docker() {
         fi
     done
     if [[ "$found_problem" == 0 ]]; then
-        show_service_logs "django" 30
-        show_service_logs "frontend" 20
-        show_service_logs "web" 20
+        for svc in django frontend web; do
+            cid=$(compose_diag --profile application ps -aq "$svc" 2>/dev/null | head -n 1)
+            [[ -n "$cid" ]] && show_service_logs "$svc" 25
+        done
     fi
     set -e
 }
@@ -454,7 +459,9 @@ image_exists() {
 }
 
 handoff_ready() {
-    local proj="${COMPOSE_PROJECT_NAME:-campus-m0}"
+    local env_proj="" proj
+    env_proj=$(read_env_setting COMPOSE_PROJECT_NAME || true)
+    proj="${COMPOSE_PROJECT_NAME:-${env_proj:-campus-m0}}"
     "${DOCKER[@]}" volume inspect "${proj}_frappe-integration" >/dev/null 2>&1 || return 1
     image_exists "campus-helpdesk-bench:local" || return 1
     "${DOCKER[@]}" run --rm --entrypoint test \
@@ -548,6 +555,8 @@ fi
 log "Starting Campus Helpdesk services..."
 if [[ "$need_app_build" == 1 ]]; then
     run_docker_step "start application containers" compose_cmd --profile application up -d --build
+elif [[ "$NO_BUILD" == 1 ]]; then
+    run_docker_step "start application containers" compose_cmd --profile application up -d --no-build
 else
     run_docker_step "start application containers" compose_cmd --profile application up -d
 fi

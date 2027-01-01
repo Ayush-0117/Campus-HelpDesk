@@ -7,9 +7,26 @@ umask 077
 project=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$project"
 
-env_file=${CAMPUS_ENV_FILE:-.env}
+is_windows_bash() {
+    case "$(uname -s 2>/dev/null || printf 'unknown')" in
+        MINGW*|MSYS*|CYGWIN*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+to_posix_path() {
+    local p="$1"
+    if is_windows_bash && command -v cygpath >/dev/null 2>&1; then
+        case "$p" in
+            [A-Za-z]:/*|[A-Za-z]:\\*) cygpath -u "$p"; return 0 ;;
+        esac
+    fi
+    printf '%s' "$p"
+}
+
+env_file=$(to_posix_path "${CAMPUS_ENV_FILE:-.env}")
 project_name=${COMPOSE_PROJECT_NAME:-campus-m0}
-backup_root=${CAMPUS_BACKUP_DIR:-$project/private/backups}
+backup_root=$(to_posix_path "${CAMPUS_BACKUP_DIR:-$project/private/backups}")
 mkdir -p "$backup_root"
 chmod 0700 "$backup_root"
 dest=$(mktemp -d "$backup_root/compose-backup-XXXXXXXX")
@@ -37,7 +54,14 @@ fi
 cmd=("${compose[@]}" -p "$project_name" --env-file "$env_file" "${files[@]}")
 
 site_backup_dir=/tmp/campus-backup-$$
-"${cmd[@]}" exec -T web bash -ec "
+compose_exec() {
+    if is_windows_bash; then
+        MSYS_NO_PATHCONV=1 "${cmd[@]}" "$@"
+    else
+        "${cmd[@]}" "$@"
+    fi
+}
+compose_exec exec -T web bash -ec "
     trap 'rm -rf \"$site_backup_dir\"' EXIT
     mkdir -p '$site_backup_dir' && chmod 0700 '$site_backup_dir'
     cd frappe-bench
@@ -47,11 +71,11 @@ site_backup_dir=/tmp/campus-backup-$$
 tar -C "$dest" -xf "$dest/frappe-backup.tar"
 rm -f "$dest/frappe-backup.tar"
 
-"${cmd[@]}" exec -T db sh -ec '
+compose_exec exec -T db sh -ec '
     MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb-dump -u root --single-transaction --no-tablespaces campus_auth
 ' >"$dest/campus_auth.sql"
 
-if ! "${cmd[@]}" exec -T django sh -ec 'tar -C /var/lib/campus-frappe -cf - .' >"$dest/frappe-integration.tar"; then
+if ! compose_exec exec -T django sh -ec 'tar -C /var/lib/campus-frappe -cf - .' >"$dest/frappe-integration.tar"; then
     rm -f "$dest/frappe-integration.tar"
     if [[ ${CAMPUS_STAGING_BACKUP:-0} == 1 ]]; then
         echo "Failed to archive frappe-integration volume from django container." >&2

@@ -22,6 +22,7 @@ set "NO_ROSTER=0"
 set "NO_SEED=0"
 set "CALLER_BIND_IP=%CAMPUS_BIND_IP%"
 set "CALLER_PORT=%CAMPUS_PORT%"
+set "CALLER_PROJ=%COMPOSE_PROJECT_NAME%"
 set "BIND_IP="
 set "APP_PORT="
 set "APP_URL="
@@ -49,8 +50,10 @@ if "%NO_COLOR%"=="" (
 )
 
 
-echo %cmdcmdline% | find /i "%~f0" >nul 2>&1
-if not errorlevel 1 set "DOUBLE_CLICKED=1"
+if "%~1"=="" (
+    echo !cmdcmdline! | findstr /i /c:"/c \"\"%~f0\"" >nul 2>&1
+    if not errorlevel 1 set "DOUBLE_CLICKED=1"
+)
 
 :parse_args
 if "%~1"=="" goto :args_done
@@ -115,6 +118,7 @@ echo.
 echo Start Campus Helpdesk on Windows using Docker Desktop (Linux containers).
 echo You can also double-click start-windows-docker.bat in File Explorer.
 echo.
+echo Requires at least 4 GB RAM (or 4 GB swap) allocated to Docker Desktop / WSL2.
 echo First run builds pinned Frappe/Helpdesk assets (several minutes).
 echo Repeat runs skip bootstrap and rebuilds automatically and start quickly.
 echo.
@@ -180,6 +184,7 @@ if not exist "%ENV_FILE%" (
         set "ERR_MSG=Failed to generate .env using scripts\init_env.py."
         goto :fail
     )
+    call :lock_private_file "%ENV_FILE%"
 ) else (
     echo %C_CYAN%==^>%C_RESET% Preserving existing .env configuration.
 )
@@ -199,8 +204,18 @@ if errorlevel 1 (
 )
 del /q "%TMP_ERR%" >nul 2>&1
 
-set "PROJ=%COMPOSE_PROJECT_NAME%"
-if "%PROJ%"=="" set "PROJ=campus-m0"
+rem PROJ is resolved from caller env or .env in :resolve_url.
+
+set "FE_STATE="
+for /f "delims=" %%C in ('%COMPOSE% --profile application ps -q frontend 2^>nul') do (
+    if "!FE_STATE!"=="" (
+        for /f "delims=" %%X in ('docker inspect --format "{{.State.Status}}" "%%C" 2^>nul') do set "FE_STATE=%%X"
+    )
+)
+if not "%FE_STATE%"=="running" (
+    call :check_port_free
+    if errorlevel 1 goto :fail
+)
 
 set "NEED_SETUP=0"
 set "NEED_BENCH_BUILD=0"
@@ -255,6 +270,8 @@ if "%NEED_SETUP%"=="1" (
 echo %C_CYAN%==^>%C_RESET% Starting Campus Helpdesk services...
 if "%NEED_APP_BUILD%"=="1" (
     call :run_step "start application containers" %COMPOSE% --profile application up -d --build
+) else if "%NO_BUILD%"=="1" (
+    call :run_step "start application containers" %COMPOSE% --profile application up -d --no-build
 ) else (
     call :run_step "start application containers" %COMPOSE% --profile application up -d
 )
@@ -272,6 +289,7 @@ if errorlevel 1 (
     set "ERR_MSG=Could not copy demo credentials from the django container."
     goto :fail
 )
+call :lock_private_file "%CREDENTIALS_DEST%"
 
 if "%NO_ROSTER%"=="0" (
     %COMPOSE% --profile application exec -T django python backend/manage.py shell -c "import sys; from accounts.models import CampusEnrollment; sys.exit(0 if CampusEnrollment.objects.exists() else 1)" >nul 2>&1
@@ -322,6 +340,15 @@ rem ---------------------------------------------------------------------------
 rem Helper subroutines
 rem ---------------------------------------------------------------------------
 
+:lock_private_file
+if not exist "%~1" exit /b 0
+if "%USERNAME%"=="" exit /b 0
+set "ACL_USER=%USERNAME%"
+if not "%USERDOMAIN%"=="" set "ACL_USER=%USERDOMAIN%\%USERNAME%"
+icacls "%~1" /inheritance:r /grant:r "%ACL_USER%:F" >nul 2>&1
+if errorlevel 1 echo %C_YELLOW%Warning:%C_RESET% Could not tighten Windows permissions on %~1. Verify access with icacls. 1>&2
+exit /b 0
+
 :print_accounts
 if "%PYTHON_CMD%"=="" goto :print_accounts_fallback
 if not exist "%CREDENTIALS_DEST%" goto :print_accounts_fallback
@@ -334,6 +361,30 @@ echo   - staff01@example.com   (Staff - shared requester UI^)
 echo   - support01@example.com (Support^)
 echo   - admin01@example.com   (Admin at /admin/^)
 echo   (Open private\demo-accounts.json to view passwords.^)
+exit /b 0
+
+:check_port_free
+if "%PYTHON_CMD%"=="" exit /b 0
+set "TMP_PORT=%TEMP%\campus-port-%RANDOM%.log"
+%PYTHON_CMD% -c "import socket, sys; h=sys.argv[1].strip('[]'); p=int(sys.argv[2]); f=socket.AF_INET6 if ':' in h else socket.AF_INET; s=socket.socket(f, socket.SOCK_STREAM); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((h, p)); s.close()" "%BIND_IP%" "%APP_PORT%" >nul 2>"%TMP_PORT%"
+if errorlevel 1 (
+    del /q "%TMP_PORT%" >nul 2>&1
+    set "ERR_MSG=Port %APP_PORT% on %BIND_IP% is already in use or unavailable. Stop the other process or set CAMPUS_PORT=18080 in .env."
+    exit /b 1
+)
+del /q "%TMP_PORT%" >nul 2>&1
+exit /b 0
+
+:show_if_exists
+set "ESVC=%~1"
+set "ECID="
+for /f "delims=" %%C in ('%COMPOSE% --profile application ps -aq "%ESVC%" 2^>nul') do (
+    if "!ECID!"=="" set "ECID=%%C"
+)
+if "%ECID%"=="" exit /b 0
+echo. 1>&2
+echo --- Last 25 lines from service "%ESVC%" --- 1>&2
+%COMPOSE% --profile application logs --no-color --tail=25 "%ESVC%" 1>&2
 exit /b 0
 
 :detect_docker
@@ -389,6 +440,7 @@ exit /b 0
 :resolve_url
 set "ENV_BIND="
 set "ENV_PORT="
+set "ENV_PROJ="
 if exist "%ENV_FILE%" (
     for /f "usebackq tokens=1,* delims==" %%A in ("%ENV_FILE%") do (
         set "K=%%A"
@@ -396,6 +448,7 @@ if exist "%ENV_FILE%" (
         set "K=!K: =!"
         if "!K!"=="CAMPUS_BIND_IP" set "ENV_BIND=!V!"
         if "!K!"=="CAMPUS_PORT" set "ENV_PORT=!V!"
+        if "!K!"=="COMPOSE_PROJECT_NAME" set "ENV_PROJ=!V!"
     )
 )
 if not "%CALLER_BIND_IP%"=="" (
@@ -437,6 +490,17 @@ if not errorlevel 1 (
     echo %BIND_IP% | find "[" >nul 2>&1
     if errorlevel 1 set "APP_HOST=[%BIND_IP%]"
 )
+if not "%CALLER_PROJ%"=="" (
+    set "PROJ=%CALLER_PROJ%"
+) else if not "%ENV_PROJ%"=="" (
+    set "PROJ=%ENV_PROJ%"
+) else (
+    set "PROJ=campus-m0"
+)
+set "PROJ=%PROJ:"=%"
+set "PROJ=%PROJ:'=%"
+set "PROJ=%PROJ: =%"
+if "%PROJ%"=="" set "PROJ=campus-m0"
 set "APP_URL=http://%APP_HOST%:%APP_PORT%"
 exit /b 0
 
@@ -479,9 +543,19 @@ shift
 goto :build_step_cmd
 :exec_step_cmd
 set "STEP_LOG=%TEMP%\campus-step-%RANDOM%.log"
-%CMD_STR% >"%STEP_LOG%" 2>&1
-set "STEP_RC=!ERRORLEVEL!"
-type "%STEP_LOG%"
+set "CAMPUS_STEP_CMD=%CMD_STR%"
+set "CAMPUS_STEP_LOG=%STEP_LOG%"
+where powershell.exe >nul 2>&1
+if not errorlevel 1 (
+    powershell.exe -NoProfile -Command "$ErrorActionPreference='Continue'; cmd.exe /c $env:CAMPUS_STEP_CMD 2>&1 | Tee-Object -FilePath $env:CAMPUS_STEP_LOG; exit $LASTEXITCODE"
+    set "STEP_RC=!ERRORLEVEL!"
+) else (
+    %CMD_STR% >"%STEP_LOG%" 2>&1
+    set "STEP_RC=!ERRORLEVEL!"
+    type "%STEP_LOG%"
+)
+set "CAMPUS_STEP_CMD="
+set "CAMPUS_STEP_LOG="
 if not "%STEP_RC%"=="0" (
     echo. 1>&2
     echo %C_RED%[ERROR]%C_RESET% Step failed: %STEP_LABEL% (exit %STEP_RC%^) 1>&2
@@ -489,7 +563,11 @@ if not "%STEP_RC%"=="0" (
         findstr /i /c:"Fetching pinned" "%STEP_LOG%" >nul 2>&1
         if not errorlevel 1 echo %C_YELLOW%Warning:%C_RESET% Timed out downloading pinned Frappe/Helpdesk/Telephony sources from github.com. Try another network or VPN and retry. 1>&2
     )
-    findstr /i /c:"port is already allocated" /c:"address already in use" /c:"Bind for" "%STEP_LOG%" >nul 2>&1
+    if "%STEP_RC%"=="137" echo %C_YELLOW%Warning:%C_RESET% Process terminated with exit 137 - likely out-of-memory. Raise Docker Desktop / WSL2 memory to at least 4 GB RAM or 4 GB swap. 1>&2
+    if "%STEP_RC%"=="143" echo %C_YELLOW%Warning:%C_RESET% Process terminated with exit 143 - often out-of-memory during asset build. Raise Docker Desktop / WSL2 memory to at least 4 GB RAM or 4 GB swap. 1>&2
+    findstr /i /c:"OOMKilled" /c:"write EPIPE" "%STEP_LOG%" >nul 2>&1
+    if not errorlevel 1 echo %C_YELLOW%Warning:%C_RESET% Out-of-memory indicator detected. Raise Docker Desktop / WSL2 memory to at least 4 GB RAM or 4 GB swap (see docs\SETUP.md^). 1>&2
+    findstr /i /c:"port is already allocated" /c:"address already in use" /c:"Bind for" /c:"ports are not available" /c:"Only one usage of each socket address" "%STEP_LOG%" >nul 2>&1
     if not errorlevel 1 echo %C_YELLOW%Warning:%C_RESET% Host port %APP_PORT% is occupied. Stop that process or set CAMPUS_PORT=18080 in .env. 1>&2
     findstr /i /c:"no space left" "%STEP_LOG%" >nul 2>&1
     if not errorlevel 1 echo %C_YELLOW%Warning:%C_RESET% Disk is full or Docker Desktop storage limit reached. Free space and retry. 1>&2
@@ -547,13 +625,7 @@ for %%S in (db redis web worker scheduler django frontend) do (
     call :check_one_service %%S
 )
 if "%FOUND_PROB%"=="0" (
-    echo. 1>&2
-    echo --- Last 30 lines from service "django" --- 1>&2
-    %COMPOSE% --profile application logs --no-color --tail=30 django 1>&2
-    echo --- Last 20 lines from service "frontend" --- 1>&2
-    %COMPOSE% --profile application logs --no-color --tail=20 frontend 1>&2
-    echo --- Last 20 lines from service "web" --- 1>&2
-    %COMPOSE% --profile application logs --no-color --tail=20 web 1>&2
+    for %%S in (django frontend web) do call :show_if_exists %%S
 )
 exit /b 0
 

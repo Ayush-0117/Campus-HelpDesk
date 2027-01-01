@@ -18,8 +18,10 @@ if defined ESC set "C_RESET=%ESC%[0m"
 if defined ESC set "C_RED=%ESC%[1;31m"
 if defined ESC set "C_YELLOW=%ESC%[1;33m"
 
-echo %cmdcmdline% | find /i "%~f0" >nul 2>&1
+if not "%~1"=="" goto :after_dc_check
+echo %cmdcmdline% | findstr /i /c:"/c \"\"%~f0\"" >nul 2>&1
 if not errorlevel 1 set "DOUBLE_CLICKED=1"
+:after_dc_check
 
 if /i "%~1"=="-h" goto :usage
 if /i "%~1"=="--help" goto :usage
