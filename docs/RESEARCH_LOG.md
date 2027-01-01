@@ -44,19 +44,15 @@ The candidate specifically refused sacrificing the duplicate and priority engine
 
 ## Research outputs and development control
 
-- `Campus_Helpdesk.md`: detailed requirements, architecture, backend logic, data flows, data dictionary, API contracts, algorithms, UI, verification matrix and source links.
-- `BUILD.md`: M0–M6 in dependency order. Prove live Frappe before expanding the backend; complete the standalone workflow before optional incident features; integrate UI and test before delivery.
-- `AGENTS.md`: permanent assignment rules and selected architecture, documentation schedule and scope/change control.
-- `ASSIGNMENT.md`: offline working summary of the original assignment; original brief controls discrepancies.
-- `PROGRESS.md`: evidence-based continuity between sessions. Mark unrun tests and blockers, preserve successful commands and identify the next action.
-- `AI_USAGE.md`: genuine AI interaction and human decision evidence, maintained throughout development.
+The initial plan put real Frappe connectivity first, then the standalone ticket workflow, then optional incident features. It required evidence at each milestone and retained time for a fresh clone and a demo. The original planning documents are preserved in the private documentation archive. The current reviewer documents cover the implemented design and acceptance results.
 
-The intended effect is fewer avoidable architectural changes and repeated prompts, with a straight dependency-ordered implementation path. If the actual Frappe installation or a test exposes a conflict, record the smallest compatible change, update the affected contracts and retest rather than blindly follow a broken plan. No design decision authorizes violating the employer's mandatory rules.
+- [Assignment requirements](ASSIGNMENT.md)
+- [Implemented architecture](ARCHITECTURE.md)
+- [Verification record](TESTING.md)
+- [AI examples](../AI_USAGE.md)
 
 ## Verification status
 
-Planning review completed: the architecture was compared with the brief during the conversation, mandatory and additional scope were separated, and the design was organized around explicit acceptance criteria. The synopsis contains reference links for technical research; use the installed versions to confirm implementation details. The planning discussion does not certify compatible versions, running services, completed tests, calibrated scores or measured development savings. The employer has not approved the extensions or the proposed recording format. M0 remains the first incomplete implementation milestone.
+The 27 December planning review compared the design with the brief, defined explicit acceptance criteria and separated mandatory behavior from enhancements. The planning phase made no measurement of development time saved or real-world scoring quality.
 
-28 December 2026. The supplemental specification was compared to the local code, installed app metadata and earlier test evidence. Its proposed category labels require compatibility with existing ticket types. The project-local database tooling includes a MariaDB client but lacks mariadb-dump. The installed mysqldump client produced the private identity database backup. Restore testing is tracked separately in PROGRESS.md.
-
-29 December 2026. The 300-ticket verification used isolated fictional identities and an interrupted worker process. The observed 185/115 split was read from Frappe after commit. The protected database and file restore was separately checked in a socket-only MariaDB instance. PROGRESS.md records the observed outcomes.
+On 28 December the supplemental specification was compared with installed Frappe metadata and existing code. Proposed categories needed compatible native ticket types. On 29 December the independent 300-ticket interruption probe observed 185 committed items and 115 pending before recovery. The native database and private file restore was verified separately. [Test results and limitations](TESTING.md)

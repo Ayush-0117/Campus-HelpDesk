@@ -113,6 +113,7 @@ paths:
       operationId: createTicket
       tags: [Tickets]
       summary: Create an Open ticket or replay the original create
+      description: Use the signed-in requester's email. Retrying the same payload with the same Idempotency-Key returns the original ticket. Changing the payload while keeping the key returns 409.
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
         - {$ref: '#/components/parameters/OperationId'}
@@ -121,6 +122,15 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/NewTicket'}
+            examples:
+              report:
+                summary: Report a fictional Wi-Fi issue
+                value:
+                  title: Wi-Fi is unavailable in the fictional campus library
+                  description: The testing laptop cannot connect to campus Wi-Fi.
+                  category: Campus Network
+                  subcategory: Wi-Fi
+                  requester_email: student01@example.com
       responses:
         '201':
           description: Created
@@ -227,6 +237,7 @@ paths:
       operationId: transitionTicketStatus
       tags: [Tickets]
       summary: Apply or replay a status transition
+      description: Move from Open to In Progress, then to Resolved. Use the revision from the ticket detail and supply a new Idempotency-Key for each new transition. An identical retry uses the original key and payload.
       parameters:
         - {$ref: '#/components/parameters/CSRF'}
         - {$ref: '#/components/parameters/OperationId'}
@@ -235,6 +246,18 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/StatusTransition'}
+            examples:
+              start:
+                summary: Start work on a new ticket
+                value:
+                  status: In Progress
+                  expected_revision: 1
+              resolve:
+                summary: Resolve a ticket after work has started
+                value:
+                  status: Resolved
+                  expected_revision: 2
+                  resolution_note: Reconnected the fictional test access point and verified sign-in.
       responses:
         '200':
           description: Updated or replayed ticket status
@@ -1143,6 +1166,18 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/PublicationChange'}
+            examples:
+              noticeDraft:
+                summary: Save a fictional maintenance notice as a draft
+                value:
+                  action: save
+                  expected_revision: 0
+                  values:
+                    kind: Notice
+                    headline: Fictional library Wi-Fi maintenance
+                    body: The training campus library will restart its test access point.
+                    audience: All
+                    notice_type: Maintenance
       responses:
         '201':
           description: Draft saved
@@ -1488,7 +1523,7 @@ components:
       type: object
       additionalProperties: false
       required: [status, expected_revision]
-      description: resolution_note is required and nonblank iff status == "Resolved"; forbidden otherwise.
+      description: Resolve with a nonblank resolution_note. When starting work, omit the note or send a blank string.
       properties:
         status: {$ref: '#/components/schemas/TicketStatus'}
         expected_revision: {type: integer, minimum: 1, maximum: 3}
@@ -1786,22 +1821,69 @@ components:
               day: {type: string, format: date}
               reported: {type: integer, minimum: 0}
               resolved: {type: integer, minimum: 0}
+    QueueItem:
+      type: object
+      description: A Support work row with its saved priority and refresh state. A ticket linked to an incident uses the incident's saved priority.
+      required: [id, kind, title, category, state, requester, assignee, incident, tickets, review_state,
+                 active_batch, opened, priority, raw_score, reporters, evaluated_at, stale]
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        kind: {type: string, enum: [ticket, incident]}
+        title: {type: string}
+        category: {type: [string, 'null']}
+        state: {type: string, enum: [Open, In Progress, Resolving, Resolved]}
+        requester:
+          type: [string, 'null']
+          description: Ticket requester email. Incident rows have no requester email.
+        assignee:
+          type: [string, 'null']
+          description: Assigned campus account UUID, when present.
+        incident:
+          type: [string, 'null']
+          description: Linked incident ID for a ticket, or the row ID for an incident.
+        tickets:
+          type: integer
+          minimum: 0
+          description: One for a ticket row, or the current membership count for an incident row.
+        review_state: {type: [string, 'null']}
+        active_batch: {type: [string, 'null']}
+        opened: {type: [string, 'null'], format: date-time}
+        priority:
+          anyOf:
+            - {$ref: '#/components/schemas/PriorityBand'}
+            - {type: 'null'}
+        raw_score: {type: [number, 'null']}
+        reporters: {type: [integer, 'null'], minimum: 0}
+        evaluated_at:
+          type: [string, 'null']
+          description: Evaluation time recorded in the saved priority snapshot, when available.
+        stale:
+          type: boolean
+          description: Indicates whether the saved priority is due for refresh.
     QueuePage:
       type: object
       required: [items, has_more, as_of]
       properties:
         items:
           type: array
-          items: {type: object, additionalProperties: true}
+          items: {$ref: '#/components/schemas/QueueItem'}
         has_more: {type: boolean}
         as_of: {type: string, format: date-time}
+    ReviewQueueItem:
+      type: object
+      required: [id, title, category, status]
+      properties:
+        id: {$ref: '#/components/schemas/RecordId'}
+        title: {type: string}
+        category: {type: [string, 'null']}
+        status: {type: string, enum: [Open, In Progress]}
     ReviewQueuePage:
       type: object
       required: [items, page, has_more, truncated]
       properties:
         items:
           type: array
-          items: {type: object, additionalProperties: true}
+          items: {$ref: '#/components/schemas/ReviewQueueItem'}
         page: {type: integer, minimum: 1}
         has_more: {type: boolean}
         truncated: {type: boolean}

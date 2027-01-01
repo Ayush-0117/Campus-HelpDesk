@@ -172,19 +172,21 @@ for index in range(21):
         "title": f"Campus Wi-Fi {marker} {index:02}", "category": "Campus Network", "subcategory": "Wi-Fi",
     }, uuid4())
     network_ids.add(ticket["id"])
-query = TICKETS + "?category=Campus+Network&status=Open"
-page1 = send(student, "GET", query, 200)
-page2 = send(student, "GET", query + "&page=2", 200)
+query = {"q": marker, "category": "Campus Network", "status": "Open"}
+page1 = send(student, "GET", TICKETS, 200, params=query)
+page2 = send(student, "GET", TICKETS, 200, params={**query, "page": 2})
 assert page1["has_more"] and len(page1["items"]) == 20
+assert not page2["has_more"] and len(page2["items"]) == 1
 first = {ticket["id"] for ticket in page1["items"]}
 later = {ticket["id"] for ticket in page2["items"]}
-assert not first.intersection(later) and network_ids <= first.union(later)
-timeline = [ticket["created_at"] for ticket in page1["items"] + page2["items"]]
+assert not first.intersection(later) and first.union(later) == network_ids
+network_rows = page1["items"] + page2["items"]
+timeline = [ticket["created_at"] for ticket in network_rows]
 assert timeline == sorted(timeline, reverse=True)
-assert all(row["category"] == "Campus Network" and row["status"] == "Open" for row in page1["items"])
-assert not send(student, "GET", query.replace("status=Open", "status=Resolved"), 200)["items"]
-assert not send(second, "GET", query, 200)["items"]
-assert send(student, "GET", query, 200) == page1
+assert all(row["category"] == "Campus Network" and row["status"] == "Open" for row in network_rows)
+assert not send(student, "GET", TICKETS, 200, params={**query, "status": "Resolved"})["items"]
+assert not send(second, "GET", TICKETS, 200, params=query)["items"]
+assert send(student, "GET", TICKETS, 200, params=query) == page1
 print("T02 passed with 21 new tickets, combined filters, newest-first paging, and requester isolation")
 
 files_path = ticket_path + "files/"
